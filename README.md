@@ -49,6 +49,7 @@ npm run storage:init
 ```bash
 npx kysely migrate latest
 ```
+
 ### Start the application
 
 ```bash
@@ -64,14 +65,14 @@ $ npm run start:prod
 
 ### Swagger
 
-После запуска приложения открой [Swagger UI](http://localhost:3000/docs).
-Если в `.env` указан другой `PORT`, замени `3000` в адресе на его значение.
+After starting the application, open [Swagger UI](http://localhost:3000/docs).
+If you set a different `PORT` in `.env`, replace `3000` in the URL with that value.
 
-Для проверки защищённых маршрутов:
+To test protected routes:
 
-1. Зарегистрируйся через `POST /auth/register` или войди через `POST /auth/login`.
-2. Скопируй `access_token` из ответа.
-3. Нажми **Authorize** в Swagger и вставь токен без префикса `Bearer`.
+1. Register using `POST /auth/register` or sign in using `POST /auth/login`.
+2. Copy the `access_token` from the response.
+3. Click **Authorize** in Swagger and paste the token without the `Bearer` prefix.
 
 ## Run tests
 
@@ -86,28 +87,8 @@ $ npm run test:integration
 $ npm run test:cov
 ```
 
-Интеграционные тесты создают и удаляют отдельную временную схему в БД из `DATABASE_URL`.
-Проверки загрузки аватаров подменяют файловое хранилище, поэтому для них достаточно PostgreSQL и заполненных переменных S3.
-
-## Avatar upload
-
-Авторизованный пользователь загружает собственный аватар через `POST /users/me/avatar`. Передай файл в поле `file` формы `multipart/form-data`. Поддерживаются JPEG и PNG размером до 10 МиБ, то есть 10 485 760 байт включительно.
-
-```bash
-curl -X POST http://localhost:3000/users/me/avatar \
-  -H "Authorization: Bearer ACCESS_TOKEN" \
-  -F "file=@avatar.png"
-```
-
-Fastify `FileInterceptor` ограничивает размер файла при чтении потока. `AvatarFilePipe` повторно проверяет размер буфера и определяет формат по содержимому через `FileTypeValidator` и `file-type`. Тип объекта и расширение ключа выбираются по результату этой проверки.
-
-Ответ содержит `id`, `avatarKey` и `uploadedAt`. В PostgreSQL таблица `avatars` хранит владельца, ключ объекта вида `avatars/123/UUID.png`, дату загрузки и дату удаления. Профиль и список пользователей возвращают активные аватары в массиве `avatars`, начиная с последнего загруженного.
-
-Лимит на пользователя составляет 5 активных аватаров. При достижении лимита загрузка возвращает `409`. Чтобы освободить место, вызови `DELETE /users/me/avatars/:avatarId` со своим токеном. Успешное удаление возвращает `204`, скрывает запись из массива `avatars` и оставляет файл в MinIO. Для чужого, уже удалённого или отсутствующего аватара API возвращает `404`.
-
-Ошибка записи в БД вызывает очистку новой загрузки. Ошибка очистки записывается в лог с событием `avatar.cleanup_failed`.
-
-Для проверки открой `http://localhost:9001`, войди со значениями `S3_ACCESS_KEY_ID` и `S3_SECRET_ACCESS_KEY` из локального `.env`, открой bucket из `S3_BUCKET` и найди объект по возвращённому ключу.
+Integration tests create and remove isolated temporary schemas in the database specified by `DATABASE_URL`.
+Avatar upload tests mock file storage, so they only require PostgreSQL and configured S3 environment variables.
 
 ## PostgreSQL commands
 
