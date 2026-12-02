@@ -20,7 +20,11 @@ import {
   findUsersQuerySchema,
   type FindUsersQueryDto,
 } from './dto/find-users.dto';
-import { ApiBearerAuth } from '@nestjs/swagger';
+import {
+  findMostActiveUsersQuerySchema,
+  type FindMostActiveUsersQueryDto,
+} from './dto/find-most-active-users.dto';
+import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 
 @Controller('users')
 @UseGuards(AccessTokenGuard)
@@ -36,6 +40,28 @@ export class UsersController {
   @Get('me')
   me(@Req() request: AuthenticatedRequest) {
     return this.usersService.me(request.user.id);
+  }
+
+  @Get('most-active')
+  @ApiOperation({ summary: 'Find the most active users' })
+  findMostActive(
+    @Query({ schema: findMostActiveUsersQuerySchema })
+    query: FindMostActiveUsersQueryDto,
+  ) {
+    return this.usersService.findMostActive(query);
+  }
+
+  @Get('most-active/explain')
+  @ApiOperation({
+    summary: 'Explain analyze the most active users query',
+    description:
+      'Executes the query with EXPLAIN (ANALYZE, BUFFERS) and returns its execution plan in JSON.',
+  })
+  explainMostActive(
+    @Query({ schema: findMostActiveUsersQuerySchema })
+    query: FindMostActiveUsersQueryDto,
+  ) {
+    return this.usersService.explainMostActive(query);
   }
 
   @Get(':id')

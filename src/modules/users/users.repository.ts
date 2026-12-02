@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import type {
-  ExpressionBuilder,
-  Insertable,
-  Kysely,
-  Transaction,
-  Updateable,
+import {
+  sql,
+  type ExpressionBuilder,
+  type Insertable,
+  type Kysely,
+  type Transaction,
+  type Updateable,
 } from 'kysely';
 import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { DatabaseService } from '@/database/database.service';
@@ -57,6 +58,12 @@ type FindUsersParams = {
   login?: string;
 };
 
+type FindMostActiveUsersParams = {
+  minAge: number;
+  maxAge: number;
+  limit: number;
+};
+
 @Injectable()
 export class UsersRepository {
   constructor(private readonly database: DatabaseService) {}
@@ -104,6 +111,63 @@ export class UsersRepository {
       items: items.map(withAvatarDates),
       total: Number(count.total),
     };
+  }
+
+  async findMostActive(params: FindMostActiveUsersParams) {
+    const users = await this.mostActiveQuery(params).execute();
+
+    return users.map(({ activeAvatarCount, latestAvatar, ...user }) => ({
+      ...user,
+      activeAvatarCount: Number(activeAvatarCount),
+      latestAvatar: {
+        ...latestAvatar,
+        uploadedAt: new Date(latestAvatar.uploadedAt),
+      },
+    }));
+  }
+
+  async explainMostActive(params: FindMostActiveUsersParams) {
+    const [row] = await this.mostActiveQuery(params).explain<{
+      'QUERY PLAN': Record<string, unknown>[];
+    }>('json', sql`analyze, buffers`);
+
+    return row['QUERY PLAN'][0];
+  }
+
+  private mostActiveQuery({
+    minAge,
+    maxAge,
+    limit,
+  }: FindMostActiveUsersParams) {
+    return this.database.db
+      .selectFrom('users')
+      .innerJoin('avatars', (join) =>
+        join
+          .onRef('avatars.user_id', '=', 'users.id')
+          .on('avatars.deleted_at', 'is', null),
+      )
+      .select(['users.id', 'users.login', 'users.age', 'users.description'])
+      .select(({ fn }) => [
+        fn.countAll<string>().as('activeAvatarCount'),
+        sql<AvatarJson>`jsonb_agg(
+          jsonb_build_object(
+            'id', avatars.id,
+            'avatarKey', avatars.object_key,
+            'uploadedAt', avatars.uploaded_at
+          )
+          ORDER BY avatars.uploaded_at DESC, avatars.id DESC
+        ) -> 0`.as('latestAvatar'),
+      ])
+      .where('users.deleted_at', 'is', null)
+      .where('users.description', 'is not', null)
+      .where('users.age', '>=', minAge)
+      .where('users.age', '<=', maxAge)
+      .groupBy('users.id')
+      .having(({ fn }) => fn.countAll(), '>', 2)
+      .orderBy('activeAvatarCount', 'desc')
+      .orderBy(({ fn }) => fn.max('avatars.uploaded_at'), 'desc')
+      .orderBy('users.id', 'asc')
+      .limit(limit);
   }
 
   async findOne(id: number) {

@@ -3,6 +3,7 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersRepository } from './users.repository';
 import type { FindUsersQueryDto } from './dto/find-users.dto';
+import type { FindMostActiveUsersQueryDto } from './dto/find-most-active-users.dto';
 import { hashPassword } from '@/common/helpers/password';
 import { DatabaseService } from '@/database/database.service';
 import { RefreshTokensRepository } from '@/modules/sessions/refresh-tokens.repository';
@@ -51,6 +52,14 @@ export class UsersService {
         totalPages: Math.ceil(total / limit),
       },
     };
+  }
+
+  async findMostActive(query: FindMostActiveUsersQueryDto) {
+    return { items: await this.userRepository.findMostActive(query) };
+  }
+
+  async explainMostActive(query: FindMostActiveUsersQueryDto) {
+    return { plan: await this.userRepository.explainMostActive(query) };
   }
 
   findOne(id: number) {

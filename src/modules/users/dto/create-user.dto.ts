@@ -22,7 +22,7 @@ export const createUserSchema = z.strictObject({
     example: 22,
   }),
 
-  description: textSchema.max(1000).nullish().meta({
+  description: textSchema.trim().min(1).max(1000).nullish().meta({
     description: 'О себе. Можно не передавать или указать null',
     example: 'Люблю путешествовать, читать книги и кататься на велосипеде.',
   }),
