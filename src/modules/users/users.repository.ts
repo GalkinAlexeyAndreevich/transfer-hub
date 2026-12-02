@@ -21,6 +21,12 @@ type UserChanges = Updateable<
 const publicFields = ['id', 'login', 'age', 'description'] as const;
 const profileFields = [...publicFields, 'email'] as const;
 
+// Сразу возвращаем дату ISO-строкой в UTC с точностью до миллисекунд.
+const uploadedAtIso = sql<string>`to_char(
+  avatars.uploaded_at AT TIME ZONE 'UTC',
+  'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'
+)`;
+
 // Формируем подзапрос с получением аватаров
 function activeAvatars(eb: ExpressionBuilder<Database, 'users'>) {
   return jsonArrayFrom(
@@ -29,7 +35,7 @@ function activeAvatars(eb: ExpressionBuilder<Database, 'users'>) {
       .select([
         'avatars.id',
         'avatars.object_key as avatarKey',
-        'avatars.uploaded_at as uploadedAt',
+        uploadedAtIso.as('uploadedAt'),
       ])
       .whereRef('avatars.user_id', '=', 'users.id')
       .where('avatars.deleted_at', 'is', null)
@@ -39,18 +45,6 @@ function activeAvatars(eb: ExpressionBuilder<Database, 'users'>) {
 }
 
 type AvatarJson = { id: number; avatarKey: string; uploadedAt: string };
-
-// После конветации json необходимо вернуть uploadedAt как дату, а не строку
-function withAvatarDates<User extends { avatars: AvatarJson[] }>(user: User) {
-  const { avatars, ...fields } = user;
-  return {
-    ...fields,
-    avatars: avatars.map((avatar) => ({
-      ...avatar,
-      uploadedAt: new Date(avatar.uploadedAt),
-    })),
-  };
-}
 
 type FindUsersParams = {
   limit: number;
@@ -76,7 +70,7 @@ export class UsersRepository {
         .returning(publicFields)
         .returning(activeAvatars)
         .executeTakeFirstOrThrow();
-      return withAvatarDates(user);
+      return user;
     } catch (error: unknown) {
       this.uniqueUserError(error);
     }
@@ -108,7 +102,7 @@ export class UsersRepository {
     ]);
 
     return {
-      items: items.map(withAvatarDates),
+      items,
       total: Number(count.total),
     };
   }
@@ -116,13 +110,9 @@ export class UsersRepository {
   async findMostActive(params: FindMostActiveUsersParams) {
     const users = await this.mostActiveQuery(params).execute();
 
-    return users.map(({ activeAvatarCount, latestAvatar, ...user }) => ({
+    return users.map(({ activeAvatarCount, ...user }) => ({
       ...user,
       activeAvatarCount: Number(activeAvatarCount),
-      latestAvatar: {
-        ...latestAvatar,
-        uploadedAt: new Date(latestAvatar.uploadedAt),
-      },
     }));
   }
 
@@ -153,7 +143,7 @@ export class UsersRepository {
           jsonb_build_object(
             'id', avatars.id,
             'avatarKey', avatars.object_key,
-            'uploadedAt', avatars.uploaded_at
+            'uploadedAt', ${uploadedAtIso}
           )
           ORDER BY avatars.uploaded_at DESC, avatars.id DESC
         ) -> 0`.as('latestAvatar'),
@@ -170,15 +160,14 @@ export class UsersRepository {
       .limit(limit);
   }
 
-  async findOne(id: number) {
-    const user = await this.database.db
+  findOne(id: number) {
+    return this.database.db
       .selectFrom('users')
       .select(publicFields)
       .select(activeAvatars)
       .where('id', '=', id)
       .where('deleted_at', 'is', null)
       .executeTakeFirst();
-    return user && withAvatarDates(user);
   }
 
   findOneForUpdate(id: number, trx: Transaction<Database>) {
@@ -191,15 +180,14 @@ export class UsersRepository {
       .executeTakeFirst();
   }
 
-  async findProfile(id: number) {
-    const user = await this.database.db
+  findProfile(id: number) {
+    return this.database.db
       .selectFrom('users')
       .select(profileFields)
       .select(activeAvatars)
       .where('id', '=', id)
       .where('deleted_at', 'is', null)
       .executeTakeFirst();
-    return user && withAvatarDates(user);
   }
 
   findAuthInfoByLogin(login: string) {
@@ -221,7 +209,7 @@ export class UsersRepository {
         .returning(publicFields)
         .returning(activeAvatars)
         .executeTakeFirst();
-      return user && withAvatarDates(user);
+      return user;
     } catch (error: unknown) {
       this.uniqueUserError(error);
     }

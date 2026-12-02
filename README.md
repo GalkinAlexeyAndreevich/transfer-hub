@@ -30,7 +30,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 
 `S3_ENDPOINT=http://localhost:9000` is the S3 API address used by the application. The browser console is available at `http://localhost:9001`. The bucket name comes from `S3_BUCKET`.
 
-### Start PostgreSQL and MinIO
+### Start PostgreSQL, Redis and MinIO
 
 ```bash
 $ docker compose up -d
@@ -80,7 +80,7 @@ To test protected routes:
 # unit tests
 $ npm run test
 
-# integration tests (PostgreSQL must be running)
+# integration tests (PostgreSQL and Redis must be running)
 $ npm run test:integration
 
 # test coverage

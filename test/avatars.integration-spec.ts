@@ -152,7 +152,7 @@ describe('Avatars (PostgreSQL)', () => {
       });
       expect(profile.json<UserProfile>().avatars).toEqual([avatar]);
       const user = await app.get(UsersRepository).findProfile(userId);
-      expect(user?.avatars).toEqual([{ ...avatar, uploadedAt }]);
+      expect(user?.avatars).toEqual([avatar]);
     },
   );
 

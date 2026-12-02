@@ -6,6 +6,7 @@ import { DatabaseService } from '@/database/database.service';
 import type { Database } from '@/database/database.types';
 import { UserNotFoundError } from '@/modules/users/errors/user.errors';
 import { UsersRepository } from '@/modules/users/users.repository';
+import { UsersCacheService } from '@/modules/users/users-cache.service';
 import { FilesService } from '@/providers/files/files.service';
 import { AvatarsRepository } from './avatars.repository';
 import type { AvatarUpload } from './pipes/avatar-file.pipe';
@@ -24,6 +25,7 @@ export class AvatarsService {
     private readonly database: DatabaseService,
     private readonly files: FilesService,
     private readonly logger: PinoLogger,
+    private readonly usersCache: UsersCacheService,
   ) {}
 
   async upload(userId: number, file: AvatarUpload) {
@@ -54,6 +56,8 @@ export class AvatarsService {
         throw error;
       });
 
+    await this.usersCache.invalidate();
+
     this.logger.info(
       {
         event: 'avatar.uploaded',
@@ -80,6 +84,8 @@ export class AvatarsService {
         throw new AvatarNotFoundError();
       }
     });
+
+    await this.usersCache.invalidate();
   }
 
   private async lockOwner(userId: number, trx: Transaction<Database>) {

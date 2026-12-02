@@ -10,6 +10,6 @@ export default registerAs('app', () => {
   const env = validateEnv(schema, process.env);
 
   return {
-    port: Number(env.PORT),
+    port: env.PORT,
   };
 });
