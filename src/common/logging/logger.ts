@@ -33,6 +33,25 @@ export const logger = pino({
       'req.query',
     ],
   },
+  hooks: {
+    logMethod(args, method, level) {
+      const data: unknown = args[0];
+
+      if (
+        level === pino.levels.values.info &&
+        typeof data === 'object' &&
+        data !== null &&
+        'context' in data &&
+        (data.context === 'InstanceLoader' ||
+          data.context === 'RoutesResolver' ||
+          data.context === 'RouterExplorer')
+      ) {
+        return;
+      }
+
+      method.apply(this, args);
+    },
+  },
 });
 
 export const loggerConfig: Params = {
