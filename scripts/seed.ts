@@ -16,60 +16,70 @@ const users = [
   {
     name: 'alexey',
     age: 28,
+    balance: '1000.00',
     description: 'Пишу код и катаюсь на велосипеде.',
     avatars: 3,
   },
   {
     name: 'anna',
     age: 25,
+    balance: '500.50',
     description: 'Люблю путешествия, кофе и фотографию.',
     avatars: 2,
   },
   {
     name: 'dmitry',
     age: 32,
+    balance: '0.00',
     description: 'Играю на гитаре и хожу в горы.',
     avatars: 1,
   },
   {
     name: 'elena',
     age: 27,
+    balance: '2500.00',
     description: 'Занимаюсь дизайном и рисую акварелью.',
     avatars: 3,
   },
   {
     name: 'ivan',
     age: 24,
+    balance: '100.00',
     description: 'Изучаю языки и играю в настольные игры.',
     avatars: 2,
   },
   {
     name: 'maria',
     age: 30,
+    balance: '750.25',
     description: 'Читаю книги и пеку хлеб.',
     avatars: 1,
   },
   {
     name: 'maxim',
     age: 35,
+    balance: '1500.00',
     description: 'Бегаю по утрам и готовлю новые блюда.',
     avatars: 3,
   },
   {
     name: 'olga',
     age: 26,
+    balance: '300.75',
     description: 'Люблю музеи, театр и долгие прогулки.',
     avatars: 2,
   },
   {
     name: 'pavel',
     age: 29,
+    balance: '50.00',
     description: 'Собираю винил и путешествую на машине.',
     avatars: 1,
   },
   {
     name: 'sofia',
     age: 23,
+    balance: '2000.00',
     description: 'Учусь программировать и занимаюсь йогой.',
     avatars: 1,
   },
@@ -106,7 +116,12 @@ async function seed() {
       );
       let createdUsers = 0;
       let createdAvatars = 0;
-      const summary: { id: number; login: string; avatars: number }[] = [];
+      const summary: {
+        id: number;
+        login: string;
+        balance: string;
+        avatars: number;
+      }[] = [];
 
       for (const fixture of users) {
         const dto = createUserSchema.parse({
@@ -118,7 +133,7 @@ async function seed() {
         });
         let user = await trx
           .selectFrom('users')
-          .select(['id', 'login', 'email'])
+          .select(['id', 'login', 'email', 'balance'])
           .where('deleted_at', 'is', null)
           .where((eb) =>
             eb.or([eb('login', '=', dto.login), eb('email', '=', dto.email)]),
@@ -141,11 +156,20 @@ async function seed() {
               password_hash: await hashPassword(dto.password),
               age: dto.age,
               description: dto.description ?? null,
+              balance: fixture.balance,
               deleted_at: null,
             })
-            .returning(['id', 'login', 'email'])
+            .returning(['id', 'login', 'email', 'balance'])
             .executeTakeFirstOrThrow();
           createdUsers++;
+        } else {
+          // Restore demo balances so repeated runs can restart transfer scenarios.
+          user = await trx
+            .updateTable('users')
+            .set({ balance: fixture.balance })
+            .where('id', '=', user.id)
+            .returning(['id', 'login', 'email', 'balance'])
+            .executeTakeFirstOrThrow();
         }
 
         const existingAvatars = await trx
@@ -180,7 +204,12 @@ async function seed() {
           createdAvatars++;
         }
 
-        summary.push({ id: user.id, login: user.login, avatars: activeCount });
+        summary.push({
+          id: user.id,
+          login: user.login,
+          balance: user.balance,
+          avatars: activeCount,
+        });
       }
 
       return { createdUsers, createdAvatars, summary };

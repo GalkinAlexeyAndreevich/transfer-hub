@@ -26,6 +26,19 @@ import {
   AvatarNotFoundError,
   AvatarUploadFailedError,
 } from '@/modules/avatars/errors/avatar.errors';
+import {
+  TransferError,
+  type TransferErrorCode,
+} from '@/modules/transfer/errors/transfer.errors';
+import { TRANSFER_MESSAGES } from '@/modules/transfer/constants/messages';
+
+const TRANSFER_HTTP_STATUS = {
+  INVALID_TRANSFER: HttpStatus.BAD_REQUEST,
+  SELF_TRANSFER: HttpStatus.BAD_REQUEST,
+  USER_NOT_FOUND: HttpStatus.NOT_FOUND,
+  INSUFFICIENT_FUNDS: HttpStatus.CONFLICT,
+  BALANCE_LIMIT_EXCEEDED: HttpStatus.CONFLICT,
+} as const satisfies Record<TransferErrorCode, HttpStatus>;
 
 function mapApplicationErrorToHttp(error: unknown): unknown {
   if (
@@ -59,12 +72,21 @@ function mapApplicationErrorToHttp(error: unknown): unknown {
     return new UnauthorizedException(error.message, { cause: error });
   }
 
+  if (error instanceof TransferError) {
+    return new HttpException(
+      { code: error.code, message: TRANSFER_MESSAGES[error.code] },
+      TRANSFER_HTTP_STATUS[error.code],
+      { cause: error },
+    );
+  }
+
   return error;
 }
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
+    const originalException = exception;
     exception = mapApplicationErrorToHttp(exception);
     const context = host.switchToHttp();
     const request = context.getRequest<FastifyRequest>();
@@ -110,6 +132,16 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     if (response.sent || response.raw.headersSent) {
       return;
+    }
+
+    if (statusCode >= 500) {
+      // pino-http reads this field when it logs the completed response.
+      response.raw.err =
+        originalException instanceof Error
+          ? originalException
+          : new Error('Non-Error exception thrown', {
+              cause: originalException,
+            });
     }
 
     response.status(statusCode).send({

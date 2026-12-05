@@ -8,6 +8,7 @@ export interface Database {
     password_hash: string;
     age: number;
     description: string | null;
+    balance: Generated<string>;
     deleted_at: ColumnType<Date | null>;
   };
 

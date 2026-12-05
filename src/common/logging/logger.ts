@@ -20,7 +20,6 @@ const secretFields = [
   'cookies',
   'headers',
   'body',
-  'err',
 ];
 
 export const logger = pino({

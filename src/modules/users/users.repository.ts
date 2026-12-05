@@ -199,6 +199,20 @@ export class UsersRepository {
       .executeTakeFirst();
   }
 
+  lockForTransfer(
+    fromUserId: number,
+    toUserId: number,
+    trx: Transaction<Database>,
+  ) {
+    return trx
+      .selectFrom('users')
+      .select(['id', sql<string>`balance::text`.as('balance')])
+      .where('id', 'in', [fromUserId, toUserId])
+      .where('deleted_at', 'is', null)
+      .forUpdate()
+      .execute();
+  }
+
   async update(id: number, data: UserChanges) {
     try {
       const user = await this.database.db

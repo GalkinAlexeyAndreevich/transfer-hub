@@ -6,6 +6,7 @@ import { DatabaseModule } from '@/database/database.module';
 import { UsersModule } from '@/modules/users/users.module';
 import { AvatarsModule } from '@/modules/avatars/avatars.module';
 import { AuthModule } from '@/modules/auth/auth.module';
+import { TransfersModule } from '@/modules/transfer/transfers.module';
 import appConfig from '@/config/app.config';
 import databaseConfig from '@/config/database.config';
 import jwtConfig from '@/config/jwt.config';
@@ -27,6 +28,7 @@ import { loggerConfig } from '@/common/logging/logger';
     UsersModule,
     AvatarsModule,
     AuthModule,
+    TransfersModule,
   ],
   controllers: [AppController],
   providers: [
