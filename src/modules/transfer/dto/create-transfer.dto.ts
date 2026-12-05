@@ -4,9 +4,9 @@ import { z } from 'zod';
 const amountSchema = z
   .string()
   .trim()
-  .max(13)
+  .max(14)
   .regex(
-    /^(?:0|[1-9]\d{0,9})(?:\.\d{1,2})?$/,
+    /^-?(?:0|[1-9]\d{0,9})(?:\.\d{1,2})?$/,
     'Сумма должна содержать не больше двух знаков после точки',
   )
   .transform((value) => new Decimal(value))
