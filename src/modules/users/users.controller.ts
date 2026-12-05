@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Header,
   Body,
   Patch,
   Param,
@@ -24,7 +25,7 @@ import {
   findMostActiveUsersQuerySchema,
   type FindMostActiveUsersQueryDto,
 } from './dto/find-most-active-users.dto';
-import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation } from '@nestjs/swagger';
 
 @Controller('users')
 @UseGuards(AccessTokenGuard)
@@ -40,6 +41,22 @@ export class UsersController {
   @Get('me')
   me(@Req() request: AuthenticatedRequest) {
     return this.usersService.me(request.user.id);
+  }
+
+  @Get('me/balance')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Get the current user balance' })
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      required: ['balance'],
+      properties: {
+        balance: { type: 'string', example: '1250.00' },
+      },
+    },
+  })
+  balance(@Req() request: AuthenticatedRequest) {
+    return this.usersService.getBalance(request.user.id);
   }
 
   @Get('most-active')

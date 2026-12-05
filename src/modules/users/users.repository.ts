@@ -190,6 +190,15 @@ export class UsersRepository {
       .executeTakeFirst();
   }
 
+  findBalance(id: number) {
+    return this.database.db
+      .selectFrom('users')
+      .select(sql<string>`balance::text`.as('balance'))
+      .where('id', '=', id)
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+  }
+
   findAuthInfoByLogin(login: string) {
     return this.database.db
       .selectFrom('users')

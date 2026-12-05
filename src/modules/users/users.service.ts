@@ -119,6 +119,16 @@ export class UsersService {
     return user;
   }
 
+  async getBalance(id: number) {
+    const user = await this.userRepository.findBalance(id);
+
+    if (!user) {
+      throw new CurrentUserNotFoundError();
+    }
+
+    return user;
+  }
+
   async update(id: number, dto: UpdateUserDto, initiatorId: number) {
     if (initiatorId !== id) {
       throw new ProfileAccessDeniedError();
