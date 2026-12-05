@@ -1,0 +1,385 @@
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { sql, type Kysely } from 'kysely';
+import type { Database } from '@/database/database.types';
+import { BalancesRepository } from '@/modules/transfer/balance.repository';
+import { register, type RegisteredUser } from './support/auth.helpers';
+import { createTestApp, type TestApp } from './support/test-app';
+
+type Account = RegisteredUser & { id: number };
+
+describe('Transfers (PostgreSQL)', () => {
+  let context: TestApp | undefined;
+  let app: NestFastifyApplication;
+  let database: Kysely<Database>;
+  let sender: Account;
+  let recipient: Account;
+  let other: Account;
+
+  beforeAll(async () => {
+    context = await createTestApp();
+    ({ app, database } = context);
+  });
+
+  beforeEach(async () => {
+    sender = await createAccount('100.00');
+    recipient = await createAccount('25.00');
+    other = await createAccount('5.00');
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  afterAll(async () => {
+    await context?.close();
+  });
+
+  async function createAccount(balance: string): Promise<Account> {
+    const user = await register(app);
+    const { id } = await database
+      .updateTable('users')
+      .set({ balance })
+      .where('login', '=', user.user.login)
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    return { ...user, id };
+  }
+
+  function setBalance(account: Account, balance: string) {
+    return database
+      .updateTable('users')
+      .set({ balance })
+      .where('id', '=', account.id)
+      .execute();
+  }
+
+  async function balances() {
+    const accounts = [sender, recipient, other];
+    const rows = await database
+      .selectFrom('users')
+      .select(['id', sql<string>`balance::text`.as('balance')])
+      .where(
+        'id',
+        'in',
+        accounts.map(({ id }) => id),
+      )
+      .execute();
+    return accounts.map(({ id }) => rows.find((row) => row.id === id)?.balance);
+  }
+
+  function transfer(
+    payload: Record<string, unknown>,
+    token: string | null = sender.tokens.access_token,
+  ) {
+    return app.inject({
+      method: 'POST',
+      url: '/transfers',
+      headers: token === null ? {} : { authorization: `Bearer ${token}` },
+      payload,
+    });
+  }
+
+  it.each([
+    [' 0.1 ', '100.00', '25.00', '0.10', '99.90', '25.10'],
+    ['100', '100.00', '25.00', '100.00', '0.00', '125.00'],
+    ['0.01', '9999999999.99', '0.00', '0.01', '9999999999.98', '0.01'],
+    [
+      '9999999999.99',
+      '9999999999.99',
+      '0.00',
+      '9999999999.99',
+      '0.00',
+      '9999999999.99',
+    ],
+    ['0.01', '100.00', '9999999999.98', '0.01', '99.99', '9999999999.99'],
+  ])(
+    'переводит %p, сохраняет точные балансы обоих участников и не меняет чужой счёт',
+    async (amount, fromBalance, toBalance, normalized, fromAfter, toAfter) => {
+      await setBalance(sender, fromBalance);
+      await setBalance(recipient, toBalance);
+
+      const response = await transfer({ toUserId: recipient.id, amount });
+
+      expect(response.statusCode).toBe(201);
+      expect(response.json()).toEqual({
+        toUserId: recipient.id,
+        amount: normalized,
+        balance: fromAfter,
+      });
+      expect(await balances()).toEqual([fromAfter, toAfter, '5.00']);
+    },
+  );
+
+  it('возвращает 400 при переводе самому себе и сохраняет балансы', async () => {
+    const before = await balances();
+
+    const response = await transfer({ toUserId: sender.id, amount: '1.00' });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      statusCode: 400,
+      code: 'SELF_TRANSFER',
+      message: ['Нельзя переводить самому себе'],
+      path: '/transfers',
+    });
+    expect(await balances()).toEqual(before);
+  });
+
+  it('возвращает 409 при недостатке средств и сохраняет балансы', async () => {
+    const before = await balances();
+
+    const response = await transfer({
+      toUserId: recipient.id,
+      amount: '100.01',
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({
+      code: 'INSUFFICIENT_FUNDS',
+      message: ['Недостаточно средств'],
+    });
+    expect(await balances()).toEqual(before);
+  });
+
+  it('возвращает 409 при переполнении баланса получателя и сохраняет балансы', async () => {
+    await setBalance(recipient, '9999999999.99');
+    const before = await balances();
+
+    const response = await transfer({ toUserId: recipient.id, amount: '0.01' });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({
+      code: 'BALANCE_LIMIT_EXCEEDED',
+      message: ['Превышен лимит баланса'],
+    });
+    expect(await balances()).toEqual(before);
+  });
+
+  it.each(['отсутствующий', 'удалённый'] as const)(
+    'возвращает 404, если получатель %s, и сохраняет балансы',
+    async (state) => {
+      let toUserId = 2147483647;
+      if (state === 'удалённый') {
+        await database
+          .updateTable('users')
+          .set({ deleted_at: new Date() })
+          .where('id', '=', recipient.id)
+          .execute();
+        toUserId = recipient.id;
+      }
+      const before = await balances();
+
+      const response = await transfer({ toUserId, amount: '1.00' });
+
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toMatchObject({
+        code: 'USER_NOT_FOUND',
+        message: ['Пользователь не найден'],
+      });
+      expect(await balances()).toEqual(before);
+    },
+  );
+
+  it.each(['-100', '-0.01', '-9999999999.99', '0', '0.00', '-0.00'])(
+    'возвращает ошибку положительности для суммы %p и сохраняет балансы',
+    async (amount) => {
+      const before = await balances();
+
+      const response = await transfer({ toUserId: recipient.id, amount });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({
+        code: 'HTTP_400',
+        message: ['amount: Сумма должна быть положительной'],
+      });
+      expect(await balances()).toEqual(before);
+    },
+  );
+
+  it.each([
+    '1.234',
+    '-1.234',
+    'abc',
+    '',
+    'NaN',
+    'Infinity',
+    '1e2',
+    '10000000000',
+    '01',
+  ])(
+    'отклоняет сумму с некорректным форматом %p и сохраняет балансы',
+    async (amount) => {
+      const before = await balances();
+
+      const response = await transfer({ toUserId: recipient.id, amount });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({
+        code: 'HTTP_400',
+        message: [
+          'amount: Сумма должна содержать не больше двух знаков после точки',
+        ],
+      });
+      expect(await balances()).toEqual(before);
+    },
+  );
+
+  it.each([1, null, undefined])(
+    'отклоняет сумму, которая не является строкой: %p',
+    async (amount) => {
+      const before = await balances();
+
+      const response = await transfer({ toUserId: recipient.id, amount });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({
+        code: 'HTTP_400',
+        message: [expect.stringContaining('amount:')],
+      });
+      expect(await balances()).toEqual(before);
+    },
+  );
+
+  it.each([0, -1, 1.5, '18', null, undefined])(
+    'отклоняет некорректный toUserId %p и сохраняет балансы',
+    async (toUserId) => {
+      const before = await balances();
+
+      const response = await transfer({ toUserId, amount: '1.00' });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({
+        code: 'HTTP_400',
+        message: [expect.stringContaining('toUserId:')],
+      });
+      expect(await balances()).toEqual(before);
+    },
+  );
+
+  it.each(['fromUserId', 'balance'])(
+    'отклоняет переданное клиентом поле %s и сохраняет балансы',
+    async (field) => {
+      const before = await balances();
+
+      const response = await transfer({
+        toUserId: recipient.id,
+        amount: '1.00',
+        [field]: other.id,
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(await balances()).toEqual(before);
+    },
+  );
+
+  it.each(['без токена', 'невалидный токен', 'refresh вместо access'] as const)(
+    'отклоняет запрос: %s, и сохраняет балансы',
+    async (authorization) => {
+      const tokens = {
+        'без токена': null,
+        'невалидный токен': 'invalid',
+        'refresh вместо access': sender.tokens.refresh_token,
+      };
+      const before = await balances();
+
+      const response = await transfer(
+        { toUserId: recipient.id, amount: '1.00' },
+        tokens[authorization],
+      );
+
+      expect(response.statusCode).toBe(401);
+      expect(await balances()).toEqual(before);
+    },
+  );
+
+  it('отклоняет перевод удалённого отправителя и сохраняет балансы', async () => {
+    await database
+      .updateTable('users')
+      .set({ deleted_at: new Date() })
+      .where('id', '=', sender.id)
+      .execute();
+    const before = await balances();
+
+    const response = await transfer({ toUserId: recipient.id, amount: '1.00' });
+
+    expect(response.statusCode).toBe(401);
+    expect(await balances()).toEqual(before);
+  });
+
+  it('откатывает оба баланса при ошибке после обновления и освобождает блокировки', async () => {
+    const before = await balances();
+    const repository = app.get(BalancesRepository);
+    const realRepository = new BalancesRepository();
+    jest
+      .spyOn(repository, 'applyTransfer')
+      .mockImplementationOnce(async (...args) => {
+        await realRepository.applyTransfer(...args);
+        throw new Error('Failure after balance update');
+      });
+
+    const failed = await transfer({ toUserId: recipient.id, amount: '10.00' });
+
+    expect(failed.statusCode).toBe(500);
+    expect(failed.json()).toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: ['Внутренняя ошибка сервера'],
+    });
+    expect(await balances()).toEqual(before);
+
+    const retried = await transfer({ toUserId: recipient.id, amount: '10.00' });
+    expect(retried.statusCode).toBe(201);
+    expect(await balances()).toEqual(['90.00', '35.00', '5.00']);
+  });
+
+  it('не позволяет двум одновременным переводам потратить один остаток дважды', async () => {
+    const responses = await Promise.all([
+      transfer({ toUserId: recipient.id, amount: '80.00' }),
+      transfer({ toUserId: other.id, amount: '80.00' }),
+    ]);
+
+    expect(responses.map(({ statusCode }) => statusCode).sort()).toEqual([
+      201, 409,
+    ]);
+    const failure = responses.find(({ statusCode }) => statusCode === 409);
+    expect(failure?.json()).toMatchObject({ code: 'INSUFFICIENT_FUNDS' });
+    expect(await balances()).toEqual(
+      responses[0].statusCode === 201
+        ? ['20.00', '105.00', '5.00']
+        : ['20.00', '25.00', '85.00'],
+    );
+  });
+
+  it('не превышает лимит получателя при двух одновременных пополнениях', async () => {
+    await setBalance(recipient, '9999999999.98');
+
+    const responses = await Promise.all([
+      transfer({ toUserId: recipient.id, amount: '0.01' }),
+      transfer(
+        { toUserId: recipient.id, amount: '0.01' },
+        other.tokens.access_token,
+      ),
+    ]);
+
+    expect(responses.map(({ statusCode }) => statusCode).sort()).toEqual([
+      201, 409,
+    ]);
+    const failure = responses.find(({ statusCode }) => statusCode === 409);
+    expect(failure?.json()).toMatchObject({ code: 'BALANCE_LIMIT_EXCEEDED' });
+    expect(await balances()).toEqual(
+      responses[0].statusCode === 201
+        ? ['99.99', '9999999999.99', '5.00']
+        : ['100.00', '9999999999.99', '4.99'],
+    );
+  });
+
+  it('сохраняет оба встречных перевода без потери обновлений', async () => {
+    const responses = await Promise.all([
+      transfer({ toUserId: recipient.id, amount: '10.00' }),
+      transfer(
+        { toUserId: sender.id, amount: '5.00' },
+        recipient.tokens.access_token,
+      ),
+    ]);
+
+    expect(responses.map(({ statusCode }) => statusCode)).toEqual([201, 201]);
+    expect(await balances()).toEqual(['95.00', '30.00', '5.00']);
+  });
+});

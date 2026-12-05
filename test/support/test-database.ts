@@ -11,6 +11,7 @@ import * as addRefreshSessionId from '@/database/migrations/005_add_refresh_sess
 import * as usersActiveUniqueIndexes from '@/database/migrations/006_users_active_unique_indexes';
 import * as addRefreshTokensUserFk from '@/database/migrations/007_add_refresh_tokens_user_fk';
 import * as createAvatars from '@/database/migrations/008_create_avatars';
+import * as addBalanceUsers from '@/database/migrations/009_add_balance_users';
 
 export async function createTestDatabase(
   connectionString: string,
@@ -43,6 +44,7 @@ export async function createTestDatabase(
           '006_users_active_unique_indexes': usersActiveUniqueIndexes,
           '007_add_refresh_tokens_user_fk': addRefreshTokensUserFk,
           '008_create_avatars': createAvatars,
+          '009_add_balance_users': addBalanceUsers,
         }),
     },
   });
