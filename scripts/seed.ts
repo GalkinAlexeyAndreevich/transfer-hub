@@ -4,6 +4,7 @@ import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
 import { hashPassword } from '../src/common/helpers/password';
 import databaseConfig from '../src/config/database.config';
+import demoSeedConfig from '../src/config/demo-seed.config';
 import s3Config from '../src/config/s3.config';
 import type { Database } from '../src/database/database.types';
 import { MAX_ACTIVE_AVATARS } from '../src/modules/avatars/constants/avatar.constants';
@@ -11,7 +12,6 @@ import { createUserSchema } from '../src/modules/users/dto/create-user.dto';
 import { S3Service } from '../src/providers/files/s3/s3.service';
 import { createAvatarImage } from './support/avatar-image';
 
-const password = 'DemoPassword123!';
 const users = [
   {
     name: 'alexey',
@@ -86,6 +86,7 @@ const users = [
 ];
 
 async function seed() {
+  const { password } = demoSeedConfig();
   const storage = s3Config();
   const db = new Kysely<Database>({
     dialect: new PostgresDialect({
@@ -219,7 +220,6 @@ async function seed() {
     console.info(
       `Created ${result.createdUsers} users and ${result.createdAvatars} avatars.`,
     );
-    console.info(`Demo account password: ${password}`);
   } catch (error: unknown) {
     // The database transaction rolls back; remove only objects from this run.
     for (const key of uploadedKeys) {
