@@ -15,6 +15,7 @@ import { ClsModule } from 'nestjs-cls';
 import { LoggerModule } from 'nestjs-pino';
 import { GlobalExceptionFilter } from '@/common/filters/global-exception.filter';
 import { loggerConfig } from '@/common/logging/logger';
+import { AvatarCleanupModule } from './modules/avatar-cleanup/avatar-cleanup.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { loggerConfig } from '@/common/logging/logger';
     AvatarsModule,
     AuthModule,
     TransfersModule,
+    AvatarCleanupModule,
   ],
   controllers: [AppController],
   providers: [

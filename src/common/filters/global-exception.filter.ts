@@ -31,6 +31,7 @@ import {
   type TransferErrorCode,
 } from '@/modules/transfer/errors/transfer.errors';
 import { TRANSFER_MESSAGES } from '@/modules/transfer/constants/messages';
+import { AvatarCleanupQueueUnavailableError } from '@/modules/avatar-cleanup/errors/avatar-cleanup.errors';
 
 const TRANSFER_HTTP_STATUS = {
   INVALID_TRANSFER: HttpStatus.BAD_REQUEST,
@@ -55,7 +56,10 @@ function mapApplicationErrorToHttp(error: unknown): unknown {
     return new NotFoundException(error.message, { cause: error });
   }
 
-  if (error instanceof AvatarUploadFailedError) {
+  if (
+    error instanceof AvatarUploadFailedError ||
+    error instanceof AvatarCleanupQueueUnavailableError
+  ) {
     return new ServiceUnavailableException(error.message, { cause: error });
   }
 
