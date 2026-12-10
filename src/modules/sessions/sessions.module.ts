@@ -1,8 +1,8 @@
 import { Module } from '@nestjs/common';
-import { RefreshTokensRepository } from './refresh-tokens.repository';
+import { UnitOfWorkModule } from '@/database/unit-of-work.module';
 
 @Module({
-  providers: [RefreshTokensRepository],
-  exports: [RefreshTokensRepository],
+  imports: [UnitOfWorkModule],
+  exports: [UnitOfWorkModule],
 })
 export class SessionsModule {}

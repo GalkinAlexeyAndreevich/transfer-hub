@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
 import { z } from 'zod';
+import { ID_LIMITS } from '@/common/constants/id.constants';
 
 const amountSchema = z
   .string()
@@ -14,7 +15,7 @@ const amountSchema = z
   .transform((value) => value.toFixed(2));
 
 export const createTransferSchema = z.strictObject({
-  toUserId: z.number().int().min(1),
+  toUserId: z.number().int().min(1).max(ID_LIMITS.MAX),
   amount: amountSchema,
 });
 

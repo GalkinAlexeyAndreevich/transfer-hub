@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AvatarCleanupService } from './avatar-cleanup.service';
-import { AvatarCleanupRepository } from './avatar-cleanup.repository';
+import { UnitOfWorkModule } from '@/database/unit-of-work.module';
 import { AvatarCleanupController } from './avatar-cleanup.controller';
 import { FilesModule } from '@/providers/files/files.module';
 import { UsersModule } from '../users/users.module';
@@ -28,11 +28,11 @@ import avatarCleanupConfig from '@/config/avatar-cleanup.config';
     TokenModule,
     UsersModule,
     FilesModule,
+    UnitOfWorkModule,
   ],
   controllers: [AvatarCleanupController],
   providers: [
     AvatarCleanupService,
-    AvatarCleanupRepository,
     AvatarCleanupProcessor,
     AvatarCleanupScheduler,
   ],

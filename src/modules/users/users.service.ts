@@ -6,8 +6,7 @@ import { UsersCacheService } from './users-cache.service';
 import type { FindUsersQueryDto } from './dto/find-users.dto';
 import type { FindMostActiveUsersQueryDto } from './dto/find-most-active-users.dto';
 import { hashPassword } from '@/common/helpers/password';
-import { DatabaseService } from '@/database/database.service';
-import { RefreshTokensRepository } from '@/modules/sessions/refresh-tokens.repository';
+import { UnitOfWork } from '@/database/unit-of-work.service';
 import {
   CurrentUserNotFoundError,
   ProfileAccessDeniedError,
@@ -35,8 +34,7 @@ function publicUser(user: PublicUser): PublicUser {
 export class UsersService {
   constructor(
     private readonly userRepository: UsersRepository,
-    private readonly refreshTokensRepository: RefreshTokensRepository,
-    private readonly database: DatabaseService,
+    private readonly unitOfWork: UnitOfWork,
     private readonly cache: UsersCacheService,
   ) {}
   async create(dto: CreateUserDto) {
@@ -149,14 +147,14 @@ export class UsersService {
       throw new ProfileAccessDeniedError();
     }
 
-    const user = await this.database.db.transaction().execute(async (trx) => {
-      const user = await this.userRepository.remove(id, trx);
+    const user = await this.unitOfWork.run(async ({ users, refreshTokens }) => {
+      const user = await users.remove(id);
 
       if (!user) {
         throw new UserNotFoundError();
       }
 
-      await this.refreshTokensRepository.removeAllForUser(id, trx);
+      await refreshTokens.removeAllForUser(id);
 
       return user;
     });

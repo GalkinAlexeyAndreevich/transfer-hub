@@ -7,7 +7,7 @@ import {
   DAY_MS,
 } from './constants/avatar-cleanup.constants';
 import type { Queue } from 'bull';
-import { DatabaseService } from '@/database/database.service';
+import { UnitOfWork } from '@/database/unit-of-work.service';
 import { FilesService } from '@/providers/files/files.service';
 import avatarCleanupConfig from '@/config/avatar-cleanup.config';
 import type { ConfigType } from '@nestjs/config';
@@ -22,7 +22,7 @@ import {
 export class AvatarCleanupService {
   constructor(
     @InjectQueue(CLEANUP_QUEUE) private readonly queue: Queue,
-    private readonly database: DatabaseService,
+    private readonly unitOfWork: UnitOfWork,
     private readonly avatarCleanupRepository: AvatarCleanupRepository,
     private readonly files: FilesService,
     @Inject(avatarCleanupConfig.KEY)
@@ -99,18 +99,14 @@ export class AvatarCleanupService {
   }
 
   private cleanupOne(id: number, cutoff: Date) {
-    return this.database.db.transaction().execute(async (trx) => {
-      const avatar = await this.avatarCleanupRepository.findExpiredForUpdate(
-        id,
-        cutoff,
-        trx,
-      );
+    return this.unitOfWork.run(async ({ avatarCleanup }) => {
+      const avatar = await avatarCleanup.findExpiredForUpdate(id, cutoff);
 
       if (!avatar) return 0;
 
       await this.files.remove(avatar.object_key);
 
-      await this.avatarCleanupRepository.delete(avatar.id, trx);
+      await avatarCleanup.delete(avatar.id);
 
       return 1;
     });

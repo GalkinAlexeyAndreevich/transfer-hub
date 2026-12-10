@@ -238,7 +238,7 @@ describe('Transfers (PostgreSQL)', () => {
     },
   );
 
-  it.each([0, -1, 1.5, '18', null, undefined])(
+  it.each([0, -1, 1.5, 2_147_483_648, '18', null, undefined])(
     'отклоняет некорректный toUserId %p и сохраняет балансы',
     async (toUserId) => {
       const before = await balances();

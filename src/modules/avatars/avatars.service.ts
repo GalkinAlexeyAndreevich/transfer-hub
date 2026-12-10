@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { Transaction } from 'kysely';
 import { PinoLogger } from 'nestjs-pino';
-import { DatabaseService } from '@/database/database.service';
-import type { Database } from '@/database/database.types';
+import {
+  UnitOfWork,
+  type TransactionRepositories,
+} from '@/database/unit-of-work.service';
 import { UserNotFoundError } from '@/modules/users/errors/user.errors';
-import { UsersRepository } from '@/modules/users/users.repository';
 import { UsersCacheService } from '@/modules/users/users-cache.service';
 import { FilesService } from '@/providers/files/files.service';
 import { AvatarsRepository } from './avatars.repository';
@@ -20,9 +20,8 @@ import {
 @Injectable()
 export class AvatarsService {
   constructor(
-    private readonly usersRepository: UsersRepository,
     private readonly avatarsRepository: AvatarsRepository,
-    private readonly database: DatabaseService,
+    private readonly unitOfWork: UnitOfWork,
     private readonly files: FilesService,
     private readonly logger: PinoLogger,
     private readonly usersCache: UsersCacheService,
@@ -40,16 +39,14 @@ export class AvatarsService {
       throw new AvatarUploadFailedError(undefined, { cause: error });
     }
 
-    const avatar = await this.database.db
-      .transaction()
-      .setIsolationLevel('read committed')
-      .execute(async (trx) => {
-        await this.lockOwner(userId, trx);
+    const avatar = await this.unitOfWork
+      .run(async ({ users, avatars }) => {
+        await this.lockOwner(userId, users);
 
         // Повторная проверка для защиты в случае параллельных запросов
-        await this.ensureUploadSlot(userId, trx);
+        await this.ensureUploadSlot(userId, avatars);
 
-        return this.avatarsRepository.create(userId, key, trx);
+        return avatars.create(userId, key);
       })
       .catch(async (error: unknown) => {
         await this.cleanup(key);
@@ -73,13 +70,9 @@ export class AvatarsService {
   }
 
   async remove(userId: number, avatarId: number): Promise<void> {
-    await this.database.db.transaction().execute(async (trx) => {
-      await this.lockOwner(userId, trx);
-      const avatar = await this.avatarsRepository.softDelete(
-        userId,
-        avatarId,
-        trx,
-      );
+    await this.unitOfWork.run(async ({ users, avatars }) => {
+      await this.lockOwner(userId, users);
+      const avatar = await avatars.softDelete(userId, avatarId);
       if (!avatar) {
         throw new AvatarNotFoundError();
       }
@@ -88,15 +81,22 @@ export class AvatarsService {
     await this.usersCache.invalidate();
   }
 
-  private async lockOwner(userId: number, trx: Transaction<Database>) {
-    const user = await this.usersRepository.findOneForUpdate(userId, trx);
+  private async lockOwner(
+    userId: number,
+    users: TransactionRepositories['users'],
+  ) {
+    const user = await users.findOneForUpdate(userId);
     if (!user) {
       throw new UserNotFoundError();
     }
   }
 
-  private async ensureUploadSlot(userId: number, trx?: Transaction<Database>) {
-    const activeAvatars = await this.avatarsRepository.countActive(userId, trx);
+  private async ensureUploadSlot(
+    userId: number,
+    avatars: Pick<TransactionRepositories['avatars'], 'countActive'> = this
+      .avatarsRepository,
+  ) {
+    const activeAvatars = await avatars.countActive(userId);
     if (activeAvatars >= MAX_ACTIVE_AVATARS) {
       throw new AvatarLimitExceededError();
     }

@@ -2,9 +2,8 @@ import { verifyPassword } from '@/common/helpers/password';
 import { Injectable } from '@nestjs/common';
 import { CreateUserDto } from '@/modules/users/dto/create-user.dto';
 import { UsersService } from '@/modules/users/users.service';
-import { UsersRepository } from '@/modules/users/users.repository';
 import { RefreshTokensRepository } from '@/modules/sessions/refresh-tokens.repository';
-import { DatabaseService } from '@/database/database.service';
+import { UnitOfWork } from '@/database/unit-of-work.service';
 import { TokenService } from '../token/token.service';
 import { hashToken } from './helpers/hash-token';
 import { CurrentUserNotFoundError } from '@/modules/users/errors/user.errors';
@@ -29,8 +28,7 @@ export class AuthService {
     private readonly usersService: UsersService,
     private readonly refreshTokensRepository: RefreshTokensRepository,
     private readonly tokenService: TokenService,
-    private readonly usersRepository: UsersRepository,
-    private readonly database: DatabaseService,
+    private readonly unitOfWork: UnitOfWork,
   ) {}
 
   async register(dto: CreateUserDto): Promise<AuthSession> {
@@ -110,22 +108,19 @@ export class AuthService {
     const { tokens, refreshExpiresAt, sessionId } =
       await this.tokenService.generateTokens(userId);
 
-    await this.database.db.transaction().execute(async (trx) => {
-      const user = await this.usersRepository.findOneForUpdate(userId, trx);
+    await this.unitOfWork.run(async ({ users, refreshTokens }) => {
+      const user = await users.findOneForUpdate(userId);
 
       if (!user) {
         throw new CurrentUserNotFoundError();
       }
 
-      await this.refreshTokensRepository.create(
-        {
-          userId,
-          sessionId,
-          tokenHash: hashToken(tokens.refresh_token),
-          expiresAt: refreshExpiresAt,
-        },
-        trx,
-      );
+      await refreshTokens.create({
+        userId,
+        sessionId,
+        tokenHash: hashToken(tokens.refresh_token),
+        expiresAt: refreshExpiresAt,
+      });
     });
 
     return { tokens, refreshExpiresAt };

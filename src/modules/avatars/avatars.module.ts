@@ -3,13 +3,13 @@ import { TokenModule } from '@/modules/token/token.module';
 import { UsersModule } from '@/modules/users/users.module';
 import { FilesModule } from '@/providers/files/files.module';
 import { AvatarsController } from './avatars.controller';
-import { AvatarsRepository } from './avatars.repository';
+import { UnitOfWorkModule } from '@/database/unit-of-work.module';
 import { AvatarsService } from './avatars.service';
 import { AvatarFilePipe } from './pipes/avatar-file.pipe';
 
 @Module({
-  imports: [UsersModule, TokenModule, FilesModule],
+  imports: [UsersModule, TokenModule, FilesModule, UnitOfWorkModule],
   controllers: [AvatarsController],
-  providers: [AvatarsService, AvatarsRepository, AvatarFilePipe],
+  providers: [AvatarsService, AvatarFilePipe],
 })
 export class AvatarsModule {}
