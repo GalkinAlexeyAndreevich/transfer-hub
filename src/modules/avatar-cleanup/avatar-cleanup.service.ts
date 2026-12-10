@@ -1,4 +1,5 @@
 import { InjectQueue } from '@nestjs/bull';
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   CLEANUP_JOB,
@@ -12,6 +13,8 @@ import { FilesService } from '@/providers/files/files.service';
 import avatarCleanupConfig from '@/config/avatar-cleanup.config';
 import type { ConfigType } from '@nestjs/config';
 import { PinoLogger } from 'nestjs-pino';
+import { ClsService } from 'nestjs-cls';
+import type { AvatarCleanupJob } from './types/avatar-cleanup-job';
 import { AvatarCleanupRepository } from './avatar-cleanup.repository';
 import {
   AvatarCleanupFailedError,
@@ -21,20 +24,25 @@ import {
 @Injectable()
 export class AvatarCleanupService {
   constructor(
-    @InjectQueue(CLEANUP_QUEUE) private readonly queue: Queue,
+    @InjectQueue(CLEANUP_QUEUE)
+    private readonly queue: Queue<AvatarCleanupJob>,
     private readonly unitOfWork: UnitOfWork,
     private readonly avatarCleanupRepository: AvatarCleanupRepository,
     private readonly files: FilesService,
     @Inject(avatarCleanupConfig.KEY)
     private readonly config: ConfigType<typeof avatarCleanupConfig>,
     private readonly logger: PinoLogger,
+    private readonly cls: ClsService,
   ) {}
 
-  async enqueue(source: 'cron' | 'http') {
+  async enqueue(source: AvatarCleanupJob['source']) {
     try {
       const job = await this.queue.add(
         CLEANUP_JOB,
-        { source },
+        {
+          source,
+          requestId: (source === 'http' && this.cls.getId()) || randomUUID(),
+        },
         {
           jobId: CLEANUP_JOB_ID,
           attempts: 3,
@@ -75,7 +83,10 @@ export class AvatarCleanupService {
             deleted += await this.cleanupOne(id, cutoff);
           } catch (err) {
             failed++;
-            this.logger.warn({ err, avatarId: id }, 'Avatar cleanup failed');
+            this.logger.warn(
+              { err, avatarId: id, requestId: this.cls.getId() },
+              'Avatar cleanup failed',
+            );
           }
         }
       }
@@ -90,6 +101,7 @@ export class AvatarCleanupService {
       this.logger.info(
         {
           event: 'avatar.cleanup.finished',
+          requestId: this.cls.getId(),
           deleted,
           failed,
         },

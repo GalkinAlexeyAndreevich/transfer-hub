@@ -4,16 +4,14 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { createCache } from 'cache-manager';
 import { StandardSchemaValidationPipe } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
-import {
-  FastifyAdapter,
-  type NestFastifyApplication,
-} from '@nestjs/platform-fastify';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { AppModule } from '@/app.module';
 import databaseConfig from '@/config/database.config';
 import redisConfig from '@/config/redis.config';
 import { USERS_CACHE_TTL_MS } from '@/providers/cache/cache.constants';
 import { DatabaseService } from '@/database/database.service';
+import { createLoggingAdapter } from '@/common/logging/logging.adapter';
 import { createTestDatabase, type TestDatabase } from './test-database';
 
 export async function createTestApp({ redis = false } = {}) {
@@ -45,12 +43,11 @@ export async function createTestApp({ redis = false } = {}) {
       });
 
     if (redis) {
-      builder.overrideProvider(redisConfig.KEY).useFactory({
-        factory: () => ({
-          ...redisConfig(),
-          namespace: `test:users:${randomUUID()}`,
-        }),
-      });
+      const config = {
+        ...redisConfig(),
+        namespace: `test:users:${randomUUID()}`,
+      };
+      builder.overrideProvider(redisConfig.KEY).useValue(config);
     } else {
       builder.overrideProvider(CACHE_MANAGER).useFactory({
         factory: () => createCache({ ttl: USERS_CACHE_TTL_MS }),
@@ -59,7 +56,7 @@ export async function createTestApp({ redis = false } = {}) {
 
     module = await builder.compile();
 
-    const adapter = new FastifyAdapter();
+    const adapter = createLoggingAdapter();
     app = module.createNestApplication<NestFastifyApplication>(adapter, {
       logger: false,
     });
