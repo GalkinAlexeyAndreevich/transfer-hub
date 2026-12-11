@@ -15,17 +15,33 @@ export class UsersCacheService {
   ) {}
 
   async remember<T>(key: string, load: () => Promise<T>): Promise<T> {
-    const revision = await this.revision();
-    const versionedKey = `${revision}:${key}`;
-    const cached = await this.cache.get<T>(versionedKey);
+    let versionedKey: string;
+    try {
+      const revision = await this.revision();
+      versionedKey = `${revision}:${key}`;
+      const cached = await this.cache.get<T>(versionedKey);
 
-    if (cached !== undefined && cached !== null) {
-      return cached;
+      if (cached !== undefined && cached !== null) {
+        return cached;
+      }
+    } catch (err) {
+      this.logger.warn(
+        { err, event: 'users.cache.lookup_failed' },
+        'Cache lookup failed, loading from the database',
+      );
+      return load();
     }
 
     const value = await load();
     if (value !== undefined && value !== null) {
-      await this.cache.set(versionedKey, value, USERS_CACHE_TTL_MS);
+      try {
+        await this.cache.set(versionedKey, value, USERS_CACHE_TTL_MS);
+      } catch (err) {
+        this.logger.warn(
+          { err, event: 'users.cache.write_failed' },
+          'Failed to cache the database result',
+        );
+      }
     }
 
     return value;

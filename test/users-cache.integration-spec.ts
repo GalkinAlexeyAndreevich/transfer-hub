@@ -122,6 +122,29 @@ describe('Users cache (PostgreSQL + Redis)', () => {
     expect(findAll).toHaveBeenCalledTimes(queries.length + 1);
   });
 
+  it.each(['revision', 'response'])(
+    'returns the PostgreSQL page when the Redis %s write fails',
+    async (failedWrite) => {
+      if (failedWrite === 'revision') {
+        await cache.del('revision');
+      }
+      const findAll = jest.spyOn(app.get(UsersRepository), 'findAll');
+      const write = jest
+        .spyOn(cache.stores[0], 'set')
+        .mockRejectedValue(new Error('Redis unavailable'));
+
+      const response = await list();
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json<UsersPage>()).toMatchObject({
+        items: [{ id: ownerId, login: owner.user.login }],
+        meta: { total: 1 },
+      });
+      expect(findAll).toHaveBeenCalledTimes(1);
+      expect(write).toHaveBeenCalled();
+    },
+  );
+
   it('separates personal profiles by authenticated user and from public responses', async () => {
     const findProfile = jest.spyOn(app.get(UsersRepository), 'findProfile');
     for (let attempt = 0; attempt < 2; attempt++) {

@@ -90,6 +90,18 @@ describe('UsersCacheService', () => {
     ).toBe('updated');
   });
 
+  it('loads the value without writing to cache when a cache read fails', async () => {
+    jest
+      .spyOn(cache, 'get')
+      .mockRejectedValueOnce(new Error('Redis unavailable'));
+    const set = jest.spyOn(cache, 'set');
+    const load = jest.fn(() => Promise.resolve('response'));
+
+    await expect(service.remember('list', load)).resolves.toBe('response');
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(set).not.toHaveBeenCalled();
+  });
+
   it('does not cache missing users or failed queries', async () => {
     const missing = jest.fn(() => Promise.resolve(undefined));
     await service.remember('public:404', missing);
