@@ -37,6 +37,7 @@ export class UsersService {
     private readonly unitOfWork: UnitOfWork,
     private readonly cache: UsersCacheService,
   ) {}
+
   async create(dto: CreateUserDto) {
     const passwordHash = await hashPassword(dto.password);
 
@@ -85,6 +86,10 @@ export class UsersService {
 
   async explainMostActive(query: FindMostActiveUsersQueryDto) {
     return { plan: await this.userRepository.explainMostActive(query) };
+  }
+
+  findById(id: number) {
+    return this.userRepository.findActiveId(id);
   }
 
   findOne(id: number) {

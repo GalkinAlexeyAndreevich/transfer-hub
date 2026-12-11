@@ -66,7 +66,7 @@ export class AuthService {
     const { user_id: userId, session_id: sessionId } =
       await this.findRefreshSession(refreshToken);
 
-    const user = await this.usersService.findOne(userId);
+    const user = await this.usersService.findById(userId);
 
     if (!user) {
       throw new CurrentUserNotFoundError();

@@ -62,18 +62,40 @@ type FindMostActiveUsersParams = {
 export class UsersRepository {
   constructor(private readonly database: DatabaseService) {}
 
-  async create(data: NewUser) {
-    try {
-      const user = await this.database.db
-        .insertInto('users')
-        .values(data)
-        .returning(publicFields)
-        .returning(activeAvatars)
-        .executeTakeFirstOrThrow();
-      return user;
-    } catch (error: unknown) {
-      this.uniqueUserError(error);
-    }
+  findActiveId(id: number) {
+    return this.activeUserById(id).select('id').executeTakeFirst();
+  }
+
+  findAuthInfoByLogin(login: string) {
+    return this.database.db
+      .selectFrom('users')
+      .select(['id', 'password_hash'])
+      .where('login', '=', login)
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+  }
+
+  findOne(id: number) {
+    return this.activeUserById(id)
+      .select(publicFields)
+      .select(activeAvatars)
+      .executeTakeFirst();
+  }
+
+  findProfile(id: number) {
+    return this.activeUserById(id)
+      .select(profileFields)
+      .select(activeAvatars)
+      .executeTakeFirst();
+  }
+
+  findBalance(id: number) {
+    return this.database.db
+      .selectFrom('users')
+      .select(sql<string>`balance::text`.as('balance'))
+      .where('id', '=', id)
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
   }
 
   async findAll({ limit, offset, login }: FindUsersParams) {
@@ -124,6 +146,75 @@ export class UsersRepository {
     return row['QUERY PLAN'][0];
   }
 
+  findOneForUpdate(id: number, trx: Transaction<Database>) {
+    return this.activeUserById(id, trx)
+      .select('id')
+      .forUpdate()
+      .executeTakeFirst();
+  }
+
+  lockForTransfer(
+    fromUserId: number,
+    toUserId: number,
+    trx: Transaction<Database>,
+  ) {
+    return trx
+      .selectFrom('users')
+      .select(['id', sql<string>`balance::text`.as('balance')])
+      .where('id', 'in', [fromUserId, toUserId])
+      .where('deleted_at', 'is', null)
+      .orderBy('id', 'asc')
+      .forUpdate()
+      .execute();
+  }
+
+  async create(data: NewUser) {
+    try {
+      const user = await this.database.db
+        .insertInto('users')
+        .values(data)
+        .returning(publicFields)
+        .returning(activeAvatars)
+        .executeTakeFirstOrThrow();
+      return user;
+    } catch (error: unknown) {
+      this.uniqueUserError(error);
+    }
+  }
+
+  async update(id: number, data: UserChanges) {
+    try {
+      const user = await this.database.db
+        .updateTable('users')
+        .set(data)
+        .where('id', '=', id)
+        .where('deleted_at', 'is', null)
+        .returning(publicFields)
+        .returning(activeAvatars)
+        .executeTakeFirst();
+      return user;
+    } catch (error: unknown) {
+      this.uniqueUserError(error);
+    }
+  }
+
+  remove(id: number, db: Kysely<Database> = this.database.db) {
+    return db
+      .updateTable('users')
+      .set({ deleted_at: new Date() })
+      .where('id', '=', id)
+      .where('deleted_at', 'is', null)
+      .returning('id')
+      .executeTakeFirst();
+  }
+
+  private activeUserById(id: number, db: Kysely<Database> = this.database.db) {
+    return db
+      .selectFrom('users')
+      .where('id', '=', id)
+      .where('deleted_at', 'is', null);
+  }
+
   private mostActiveQuery({
     minAge,
     maxAge,
@@ -158,95 +249,6 @@ export class UsersRepository {
       .orderBy(({ fn }) => fn.max('avatars.uploaded_at'), 'desc')
       .orderBy('users.id', 'asc')
       .limit(limit);
-  }
-
-  findOne(id: number) {
-    return this.database.db
-      .selectFrom('users')
-      .select(publicFields)
-      .select(activeAvatars)
-      .where('id', '=', id)
-      .where('deleted_at', 'is', null)
-      .executeTakeFirst();
-  }
-
-  findOneForUpdate(id: number, trx: Transaction<Database>) {
-    return trx
-      .selectFrom('users')
-      .select('id')
-      .where('id', '=', id)
-      .where('deleted_at', 'is', null)
-      .forUpdate()
-      .executeTakeFirst();
-  }
-
-  findProfile(id: number) {
-    return this.database.db
-      .selectFrom('users')
-      .select(profileFields)
-      .select(activeAvatars)
-      .where('id', '=', id)
-      .where('deleted_at', 'is', null)
-      .executeTakeFirst();
-  }
-
-  findBalance(id: number) {
-    return this.database.db
-      .selectFrom('users')
-      .select(sql<string>`balance::text`.as('balance'))
-      .where('id', '=', id)
-      .where('deleted_at', 'is', null)
-      .executeTakeFirst();
-  }
-
-  findAuthInfoByLogin(login: string) {
-    return this.database.db
-      .selectFrom('users')
-      .select(['id', 'password_hash'])
-      .where('login', '=', login)
-      .where('deleted_at', 'is', null)
-      .executeTakeFirst();
-  }
-
-  lockForTransfer(
-    fromUserId: number,
-    toUserId: number,
-    trx: Transaction<Database>,
-  ) {
-    return trx
-      .selectFrom('users')
-      .select(['id', sql<string>`balance::text`.as('balance')])
-      .where('id', 'in', [fromUserId, toUserId])
-      .where('deleted_at', 'is', null)
-      .orderBy('id', 'asc')
-      .forUpdate()
-      .execute();
-  }
-
-  async update(id: number, data: UserChanges) {
-    try {
-      const user = await this.database.db
-        .updateTable('users')
-        .set(data)
-        .where('id', '=', id)
-        .where('deleted_at', 'is', null)
-        .returning(publicFields)
-        .returning(activeAvatars)
-        .executeTakeFirst();
-      return user;
-    } catch (error: unknown) {
-      this.uniqueUserError(error);
-    }
-  }
-
-  remove(id: number, db: Kysely<Database> = this.database.db) {
-    return db
-      .updateTable('users')
-      .set({ deleted_at: new Date() })
-      .where('id', '=', id)
-      .where('deleted_at', 'is', null)
-      .returning('id')
-      .executeTakeFirst();
   }
 
   private uniqueUserError(error: unknown): never {

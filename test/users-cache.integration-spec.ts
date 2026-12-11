@@ -173,7 +173,7 @@ describe('Users cache (PostgreSQL + Redis)', () => {
     await list();
     const keys = await inspector.keys(`${namespace}::*`);
     const responses = keys.filter((key) => !key.endsWith('::revision'));
-    expect(responses).toHaveLength(3); // Публичный профиль (guard), свой профиль и список.
+    expect(responses).toHaveLength(2);
     for (const key of responses) {
       const ttl = await inspector.pTTL(key);
       expect(ttl).toBeGreaterThan(28_000);
