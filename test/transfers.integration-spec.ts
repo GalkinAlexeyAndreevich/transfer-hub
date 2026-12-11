@@ -338,6 +338,19 @@ describe('Transfers (PostgreSQL)', () => {
     },
   );
 
+  it('возвращает ошибку тела запроса, если Idempotency-Key тоже некорректен', async () => {
+    const response = await transfer(
+      { toUserId: recipient.id, amount: '0' },
+      undefined,
+      'not-a-uuid',
+    );
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      message: ['amount: Сумма должна быть положительной'],
+    });
+  });
+
   it('после потери ответа возвращает исходный результат, даже если баланс уже изменился', async () => {
     const key = randomUUID();
     const original = await transfer(
