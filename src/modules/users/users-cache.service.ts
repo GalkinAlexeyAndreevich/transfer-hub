@@ -3,7 +3,7 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { Inject, Injectable } from '@nestjs/common';
 import { USERS_CACHE_TTL_MS } from '@/providers/cache/cache.constants';
-import type { PinoLogger } from 'nestjs-pino';
+import { PinoLogger } from 'nestjs-pino';
 
 const REVISION_KEY = 'revision';
 

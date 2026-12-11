@@ -1,8 +1,10 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { sql, type Kysely } from 'kysely';
+import { randomUUID } from 'node:crypto';
 import type { Database } from '@/database/database.types';
-import { BalancesRepository } from '@/modules/transfer/balance.repository';
+import { TransfersRepository } from '@/modules/transfer/transfers.repository';
 import { register, type RegisteredUser } from './support/auth.helpers';
+import { gate } from './support/gate';
 import { createTestApp, type TestApp } from './support/test-app';
 
 type Account = RegisteredUser & { id: number };
@@ -68,13 +70,27 @@ describe('Transfers (PostgreSQL)', () => {
   function transfer(
     payload: Record<string, unknown>,
     token: string | null = sender.tokens.access_token,
+    idempotencyKey: string | null = randomUUID(),
   ) {
     return app.inject({
       method: 'POST',
       url: '/transfers',
-      headers: token === null ? {} : { authorization: `Bearer ${token}` },
+      headers: {
+        ...(token === null ? {} : { authorization: `Bearer ${token}` }),
+        ...(idempotencyKey === null
+          ? {}
+          : { 'idempotency-key': idempotencyKey }),
+      },
       payload,
     });
+  }
+
+  function storedTransfers(idempotencyKey: string) {
+    return database
+      .selectFrom('transfers')
+      .selectAll()
+      .where('idempotency_key', '=', idempotencyKey)
+      .execute();
   }
 
   it.each([
@@ -304,18 +320,134 @@ describe('Transfers (PostgreSQL)', () => {
     expect(await balances()).toEqual(before);
   });
 
-  it('откатывает оба баланса при ошибке после обновления и освобождает блокировки', async () => {
-    const before = await balances();
-    const repository = app.get(BalancesRepository);
-    const realRepository = new BalancesRepository();
-    jest
-      .spyOn(repository, 'applyTransfer')
-      .mockImplementationOnce(async (...args) => {
-        await realRepository.applyTransfer(...args);
-        throw new Error('Failure after balance update');
+  it.each([null, 'not-a-uuid'])(
+    'отклоняет отсутствующий или некорректный Idempotency-Key (%p)',
+    async (key) => {
+      const before = await balances();
+      const response = await transfer(
+        { toUserId: recipient.id, amount: '10.00' },
+        undefined,
+        key,
+      );
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({
+        message: ['Idempotency-Key: ожидается UUID'],
+      });
+      expect(await balances()).toEqual(before);
+    },
+  );
+
+  it('после потери ответа возвращает исходный результат, даже если баланс уже изменился', async () => {
+    const key = randomUUID();
+    const original = await transfer(
+      { toUserId: recipient.id, amount: '10' },
+      undefined,
+      key,
+    );
+    expect(original.statusCode).toBe(201);
+
+    const intervening = await transfer({ toUserId: other.id, amount: '5.00' });
+    expect(intervening.statusCode).toBe(201);
+    const replay = await transfer(
+      { toUserId: recipient.id, amount: '10.00' },
+      undefined,
+      key.toUpperCase(),
+    );
+
+    expect(replay.statusCode).toBe(201);
+    expect(replay.json()).toEqual({
+      toUserId: recipient.id,
+      amount: '10.00',
+      balance: '90.00',
+    });
+    const stored = await storedTransfers(key);
+    expect(stored).toMatchObject([
+      {
+        idempotency_key: key,
+        from_user_id: sender.id,
+        to_user_id: recipient.id,
+        amount: '10.00',
+        sender_balance_after: '90.00',
+      },
+    ]);
+    expect(stored[0]?.created_at).toBeInstanceOf(Date);
+    expect(await balances()).toEqual(['85.00', '35.00', '10.00']);
+  });
+
+  it('выполняет два одновременных запроса с одним ключом как один перевод', async () => {
+    const key = randomUUID();
+    const payload = { toUserId: recipient.id, amount: '80.00' };
+    const inserted = gate();
+    const allowCommit = gate();
+    const retryStarted = gate();
+    const repository = app.get<TransfersRepository>(TransfersRepository);
+    const realRepository = new TransfersRepository();
+    jest.spyOn(repository, 'create').mockImplementationOnce(async (...args) => {
+      await realRepository.create(...args);
+      inserted.resolve();
+      await allowCommit.promise;
+    });
+    const lock = jest
+      .spyOn(repository, 'lockForKey')
+      .mockImplementationOnce((...args) => realRepository.lockForKey(...args))
+      .mockImplementationOnce((...args) => {
+        const acquired = realRepository.lockForKey(...args);
+        retryStarted.resolve();
+        return acquired;
       });
 
-    const failed = await transfer({ toUserId: recipient.id, amount: '10.00' });
+    const first = transfer(payload, undefined, key);
+    let second: ReturnType<typeof transfer>;
+    try {
+      await Promise.race([inserted.promise, first]);
+      second = transfer(payload, undefined, key.toUpperCase());
+      await Promise.race([retryStarted.promise, second]);
+    } finally {
+      allowCommit.resolve();
+    }
+    const [original, replay] = await Promise.all([first, second]);
+
+    expect(lock).toHaveBeenCalledTimes(2);
+    expect([original.statusCode, replay.statusCode]).toEqual([201, 201]);
+    expect(replay.body).toBe(original.body);
+    expect(await storedTransfers(key)).toHaveLength(1);
+    expect(await balances()).toEqual(['20.00', '105.00', '5.00']);
+  });
+
+  it('возвращает 409 при повторе ключа с другой суммой, получателем или отправителем', async () => {
+    const key = randomUUID();
+    const payload = { toUserId: recipient.id, amount: '1.00' };
+    expect((await transfer(payload, undefined, key)).statusCode).toBe(201);
+
+    const responses = await Promise.all([
+      transfer({ ...payload, amount: '2.00' }, undefined, key),
+      transfer({ ...payload, toUserId: other.id }, undefined, key),
+      transfer(payload, other.tokens.access_token, key),
+    ]);
+
+    for (const response of responses) {
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toMatchObject({
+        code: 'IDEMPOTENCY_KEY_CONFLICT',
+      });
+    }
+    expect(await storedTransfers(key)).toHaveLength(1);
+    expect(await balances()).toEqual(['99.00', '26.00', '5.00']);
+  });
+
+  it('откатывает запись и оба баланса при ошибке до фиксации и разрешает повтор с тем же ключом', async () => {
+    const before = await balances();
+    const key = randomUUID();
+    const payload = { toUserId: recipient.id, amount: '10.00' };
+    const repository = app.get<TransfersRepository>(TransfersRepository);
+    const realRepository = new TransfersRepository();
+    jest.spyOn(repository, 'create').mockImplementationOnce(async (...args) => {
+      await realRepository.create(...args);
+      throw new Error('Failure before transfer commit');
+    });
+
+    const failed = await transfer(payload, undefined, key);
 
     expect(failed.statusCode).toBe(500);
     expect(failed.json()).toMatchObject({
@@ -323,9 +455,11 @@ describe('Transfers (PostgreSQL)', () => {
       message: ['Внутренняя ошибка сервера'],
     });
     expect(await balances()).toEqual(before);
+    expect(await storedTransfers(key)).toEqual([]);
 
-    const retried = await transfer({ toUserId: recipient.id, amount: '10.00' });
+    const retried = await transfer(payload, undefined, key);
     expect(retried.statusCode).toBe(201);
+    expect(await storedTransfers(key)).toHaveLength(1);
     expect(await balances()).toEqual(['90.00', '35.00', '5.00']);
   });
 

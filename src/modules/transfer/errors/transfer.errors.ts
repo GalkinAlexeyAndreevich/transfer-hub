@@ -3,6 +3,7 @@ export type TransferErrorCode =
   | 'SELF_TRANSFER'
   | 'USER_NOT_FOUND'
   | 'INSUFFICIENT_FUNDS'
+  | 'IDEMPOTENCY_KEY_CONFLICT'
   | 'BALANCE_LIMIT_EXCEEDED';
 
 export class TransferError extends Error {

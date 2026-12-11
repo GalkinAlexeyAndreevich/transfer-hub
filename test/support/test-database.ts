@@ -12,6 +12,7 @@ import * as usersActiveUniqueIndexes from '@/database/migrations/006_users_activ
 import * as addRefreshTokensUserFk from '@/database/migrations/007_add_refresh_tokens_user_fk';
 import * as createAvatars from '@/database/migrations/008_create_avatars';
 import * as addBalanceUsers from '@/database/migrations/009_add_balance_users';
+import * as createTransfers from '@/database/migrations/010_create_transfers';
 
 export async function createTestDatabase(
   connectionString: string,
@@ -45,6 +46,7 @@ export async function createTestDatabase(
           '007_add_refresh_tokens_user_fk': addRefreshTokensUserFk,
           '008_create_avatars': createAvatars,
           '009_add_balance_users': addBalanceUsers,
+          '010_create_transfers': createTransfers,
         }),
     },
   });

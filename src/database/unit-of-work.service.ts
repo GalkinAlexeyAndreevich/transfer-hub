@@ -4,6 +4,7 @@ import { AvatarCleanupRepository } from '@/modules/avatar-cleanup/avatar-cleanup
 import { AvatarsRepository } from '@/modules/avatars/avatars.repository';
 import { RefreshTokensRepository } from '@/modules/sessions/refresh-tokens.repository';
 import { BalancesRepository } from '@/modules/transfer/balance.repository';
+import { TransfersRepository } from '@/modules/transfer/transfers.repository';
 import { UsersRepository } from '@/modules/users/users.repository';
 import { DatabaseService } from './database.service';
 import type { Database } from './database.types';
@@ -11,6 +12,7 @@ import type { Database } from './database.types';
 type Repositories = {
   users: UsersRepository;
   balances: BalancesRepository;
+  transfers: TransfersRepository;
   avatars: AvatarsRepository;
   refreshTokens: RefreshTokensRepository;
   avatarCleanup: AvatarCleanupRepository;
@@ -31,6 +33,14 @@ function bindRepositories(
     balances: {
       applyTransfer: (fromUserId: number, toUserId: number, amount: string) =>
         repositories.balances.applyTransfer(fromUserId, toUserId, amount, trx),
+    },
+    transfers: {
+      lockForKey: (idempotencyKey: string) =>
+        repositories.transfers.lockForKey(idempotencyKey, trx),
+      findByKey: (idempotencyKey: string) =>
+        repositories.transfers.findByKey(idempotencyKey, trx),
+      create: (transfer: Parameters<TransfersRepository['create']>[0]) =>
+        repositories.transfers.create(transfer, trx),
     },
     avatars: {
       countActive: (userId: number) =>
@@ -63,6 +73,7 @@ export class UnitOfWork {
     private readonly database: DatabaseService,
     private readonly usersRepository: UsersRepository,
     private readonly balancesRepository: BalancesRepository,
+    private readonly transfersRepository: TransfersRepository,
     private readonly avatarsRepository: AvatarsRepository,
     private readonly refreshTokensRepository: RefreshTokensRepository,
     private readonly avatarCleanupRepository: AvatarCleanupRepository,
@@ -80,6 +91,7 @@ export class UnitOfWork {
             {
               users: this.usersRepository,
               balances: this.balancesRepository,
+              transfers: this.transfersRepository,
               avatars: this.avatarsRepository,
               refreshTokens: this.refreshTokensRepository,
               avatarCleanup: this.avatarCleanupRepository,

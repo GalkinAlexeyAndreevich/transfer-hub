@@ -1,4 +1,5 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { randomUUID } from 'node:crypto';
 import type { Kysely } from 'kysely';
 import type { Database } from '@/database/database.types';
 import { UsersRepository } from '@/modules/users/users.repository';
@@ -206,7 +207,7 @@ describe('Users (PostgreSQL)', () => {
       const transfer = await app.inject({
         method: 'POST',
         url: '/transfers',
-        headers,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
         payload: { toUserId: recipient.id, amount: '0.01' },
       });
       expect(transfer.statusCode).toBe(201);

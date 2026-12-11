@@ -38,6 +38,7 @@ const TRANSFER_HTTP_STATUS = {
   SELF_TRANSFER: HttpStatus.BAD_REQUEST,
   USER_NOT_FOUND: HttpStatus.NOT_FOUND,
   INSUFFICIENT_FUNDS: HttpStatus.CONFLICT,
+  IDEMPOTENCY_KEY_CONFLICT: HttpStatus.CONFLICT,
   BALANCE_LIMIT_EXCEEDED: HttpStatus.CONFLICT,
 } as const satisfies Record<TransferErrorCode, HttpStatus>;
 

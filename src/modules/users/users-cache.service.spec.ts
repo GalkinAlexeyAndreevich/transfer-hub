@@ -1,4 +1,5 @@
 import { createCache, type Cache } from 'cache-manager';
+import { PinoLogger } from 'nestjs-pino';
 import { UsersCacheService } from './users-cache.service';
 
 function deferred<T>() {
@@ -10,12 +11,13 @@ function deferred<T>() {
 }
 
 describe('UsersCacheService', () => {
+  const logger = new PinoLogger({ pinoHttp: { level: 'silent' } });
   let cache: Cache;
   let service: UsersCacheService;
 
   beforeEach(() => {
     cache = createCache();
-    service = new UsersCacheService(cache);
+    service = new UsersCacheService(cache, logger);
   });
 
   afterEach(async () => {
@@ -45,7 +47,7 @@ describe('UsersCacheService', () => {
   });
 
   it('invalidates across app instances without clearing unrelated entries', async () => {
-    const otherInstance = new UsersCacheService(cache);
+    const otherInstance = new UsersCacheService(cache, logger);
     const load = jest.fn(() => Promise.resolve('response'));
     await cache.set('other-feature', 'keep');
     await service.remember('list', load);
