@@ -147,17 +147,20 @@ export class UsersService {
       throw new ProfileAccessDeniedError();
     }
 
-    const user = await this.unitOfWork.run(async ({ users, refreshTokens }) => {
-      const user = await users.remove(id);
+    const user = await this.unitOfWork.run(
+      async ({ users, avatars, refreshTokens }) => {
+        const user = await users.remove(id);
 
-      if (!user) {
-        throw new UserNotFoundError();
-      }
+        if (!user) {
+          throw new UserNotFoundError();
+        }
 
-      await refreshTokens.removeAllForUser(id);
+        await avatars.softDeleteAllForUser(id);
+        await refreshTokens.removeAllForUser(id);
 
-      return user;
-    });
+        return user;
+      },
+    );
 
     await this.cache.invalidate();
     return user;

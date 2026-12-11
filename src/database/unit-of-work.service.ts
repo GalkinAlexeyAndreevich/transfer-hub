@@ -49,6 +49,8 @@ function bindRepositories(
         repositories.avatars.create(userId, key, trx),
       softDelete: (userId: number, avatarId: number) =>
         repositories.avatars.softDelete(userId, avatarId, trx),
+      softDeleteAllForUser: (userId: number) =>
+        repositories.avatars.softDeleteAllForUser(userId, trx),
     },
     refreshTokens: {
       create: (session: Parameters<RefreshTokensRepository['create']>[0]) =>

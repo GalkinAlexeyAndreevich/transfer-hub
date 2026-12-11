@@ -36,4 +36,13 @@ export class AvatarsRepository {
       .returning('id')
       .executeTakeFirst();
   }
+
+  softDeleteAllForUser(userId: number, trx: Transaction<Database>) {
+    return trx
+      .updateTable('avatars')
+      .set({ deleted_at: new Date() })
+      .where('user_id', '=', userId)
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+  }
 }

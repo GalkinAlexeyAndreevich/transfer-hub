@@ -27,7 +27,7 @@ describe('User deletion (PostgreSQL)', () => {
     await context?.close();
   });
 
-  it('soft delete скрывает пользователя и отзывает все его сессии', async () => {
+  it('soft delete скрывает пользователя, помечает аватары и отзывает сессии', async () => {
     const { user, tokens } = await register(app);
     const observer = await register(app);
     const observerHeaders = {
@@ -53,6 +53,27 @@ describe('User deletion (PostgreSQL)', () => {
         .execute();
     expect(await findSessions()).toHaveLength(2);
 
+    const previouslyDeletedAt = new Date(Date.now() - 60_000);
+    const userId = storedUser.id;
+    const observerId = database
+      .selectFrom('users')
+      .select('id')
+      .where('login', '=', observer.user.login);
+    const avatars = await database
+      .insertInto('avatars')
+      .values([
+        { user_id: userId, object_key: 'active-first.png' },
+        { user_id: userId, object_key: 'active-second.png' },
+        {
+          user_id: userId,
+          object_key: 'previously-deleted.png',
+          deleted_at: previouslyDeletedAt,
+        },
+        { user_id: observerId, object_key: 'observer-active.png' },
+      ])
+      .returning('id')
+      .execute();
+
     const removed = await app.inject({
       method: 'DELETE',
       url: `/users/${storedUser.id}`,
@@ -66,6 +87,26 @@ describe('User deletion (PostgreSQL)', () => {
       .executeTakeFirstOrThrow();
     expect(deleted.deleted_at).toBeInstanceOf(Date);
     expect(await findSessions()).toEqual([]);
+    const storedAvatars = await database
+      .selectFrom('avatars')
+      .select(['object_key', 'deleted_at'])
+      .where(
+        'id',
+        'in',
+        avatars.map(({ id }) => id),
+      )
+      .orderBy('object_key')
+      .execute();
+    expect(storedAvatars.map(({ object_key }) => object_key)).toEqual([
+      'active-first.png',
+      'active-second.png',
+      'observer-active.png',
+      'previously-deleted.png',
+    ]);
+    expect(storedAvatars[0].deleted_at).toBeInstanceOf(Date);
+    expect(storedAvatars[1].deleted_at).toEqual(storedAvatars[0].deleted_at);
+    expect(storedAvatars[2].deleted_at).toBeNull();
+    expect(storedAvatars[3].deleted_at).toEqual(previouslyDeletedAt);
 
     const profile = await app.inject({
       method: 'GET',
@@ -114,7 +155,7 @@ describe('User deletion (PostgreSQL)', () => {
     );
   });
 
-  it('откатывает soft delete и отзыв сессий при ошибке транзакции', async () => {
+  it('откатывает удаление пользователя, пометку аватаров и отзыв сессий при ошибке транзакции', async () => {
     const { user, tokens } = await register(app);
     const storedUser = await database
       .selectFrom('users')
@@ -129,6 +170,11 @@ describe('User deletion (PostgreSQL)', () => {
         .execute();
     const sessions = await findSessions();
     expect(sessions).toHaveLength(1);
+    const avatar = await database
+      .insertInto('avatars')
+      .values({ user_id: storedUser.id, object_key: 'rollback.png' })
+      .returning('id')
+      .executeTakeFirstOrThrow();
     const repository = app.get(RefreshTokensRepository);
     const databaseRepository = new RefreshTokensRepository(
       app.get<DatabaseService>(DatabaseService),
@@ -154,6 +200,13 @@ describe('User deletion (PostgreSQL)', () => {
         .where('id', '=', storedUser.id)
         .executeTakeFirstOrThrow(),
     ).toEqual(storedUser);
+    expect(
+      await database
+        .selectFrom('avatars')
+        .select('deleted_at')
+        .where('id', '=', avatar.id)
+        .executeTakeFirstOrThrow(),
+    ).toEqual({ deleted_at: null });
     expect(await findSessions()).toEqual(sessions);
     expect((await refresh(app, tokens.refresh_token)).statusCode).toBe(201);
   });
