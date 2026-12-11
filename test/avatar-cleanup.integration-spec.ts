@@ -41,7 +41,7 @@ describe('Avatar cleanup authorization and correlation', () => {
 
   function queuedJob(index = 0) {
     const data = add.mock.calls[index][1];
-    return { data } as Job<AvatarCleanupJob>;
+    return { id: CLEANUP_JOB_ID, data } as Job<AvatarCleanupJob>;
   }
 
   it.each([undefined, 'Bearer invalid-token'])(
@@ -88,20 +88,26 @@ describe('Avatar cleanup authorization and correlation', () => {
       expect(cls.getId()).toBe('unrelated-context');
     });
 
-    expect(info).toHaveBeenCalledTimes(2);
-    expect(info).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        event: 'avatar.cleanup.finished',
-        requestId: 'cleanup-http-request',
-      }),
-      'Avatar cleanup finished',
-    );
-    expect(info).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({ requestId: 'cleanup-http-request' }),
-      'Avatar cleanup finished',
-    );
+    expect(info).toHaveBeenCalledTimes(4);
+    for (const startCall of [1, 3]) {
+      expect(info).toHaveBeenNthCalledWith(
+        startCall,
+        expect.objectContaining({
+          event: 'avatar.cleanup.started',
+          requestId: 'cleanup-http-request',
+          jobId: CLEANUP_JOB_ID,
+        }),
+        'Avatar cleanup started',
+      );
+      expect(info).toHaveBeenNthCalledWith(
+        startCall + 1,
+        expect.objectContaining({
+          event: 'avatar.cleanup.finished',
+          requestId: 'cleanup-http-request',
+        }),
+        'Avatar cleanup finished',
+      );
+    }
   });
 
   it('uses the generated HTTP request ID when the client omits the header', async () => {
@@ -135,6 +141,14 @@ describe('Avatar cleanup authorization and correlation', () => {
     const processor = app.get(AvatarCleanupProcessor);
     await Promise.all([processor.process(first), processor.process(second)]);
     for (const job of [first, second]) {
+      expect(info).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'avatar.cleanup.started',
+          requestId: job.data.requestId,
+          jobId: job.id,
+        }),
+        'Avatar cleanup started',
+      );
       expect(info).toHaveBeenCalledWith(
         expect.objectContaining({
           event: 'avatar.cleanup.finished',

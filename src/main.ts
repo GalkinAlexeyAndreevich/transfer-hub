@@ -44,7 +44,10 @@ async function bootstrap() {
   );
 }
 
-bootstrap().catch(() => {
-  logger.fatal({ event: 'app.start_failed' }, 'Application startup failed');
+bootstrap().catch((err: unknown) => {
+  logger.fatal(
+    { event: 'app.start_failed', err },
+    'Application startup failed',
+  );
   process.exit(1);
 });
