@@ -219,6 +219,29 @@ describe('Users cache (PostgreSQL + Redis)', () => {
     }
   });
 
+  it.each([1, 2])(
+    'returns the saved update after %i failed Redis writes',
+    async (failures) => {
+      await get('/users/me');
+      const revision = await cache.get('revision');
+      const save = jest.spyOn(app.get(UsersRepository), 'update');
+      const write = jest.spyOn(cache.stores[0].store, 'set');
+      for (let attempt = 0; attempt < failures; attempt++) {
+        write.mockRejectedValueOnce(
+          new Error('Redis unavailable after commit'),
+        );
+      }
+
+      const changes = { age: 39, description: 'Committed during Redis outage' };
+      const response = await update(changes);
+      expect(response.statusCode).toBe(200);
+      expect(response.json<PublicUser>()).toMatchObject(changes);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(write).toHaveBeenCalledTimes(2);
+      expect((await cache.get('revision')) !== revision).toBe(failures === 1);
+    },
+  );
+
   it('invalidates cached list totals after registration', async () => {
     const query = { login: 'u-', limit: '100' };
     const before = (await list(query)).json<UsersPage>();

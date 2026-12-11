@@ -218,6 +218,7 @@ export class UsersRepository {
       .select(['id', sql<string>`balance::text`.as('balance')])
       .where('id', 'in', [fromUserId, toUserId])
       .where('deleted_at', 'is', null)
+      .orderBy('id', 'asc')
       .forUpdate()
       .execute();
   }
