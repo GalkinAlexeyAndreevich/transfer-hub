@@ -11,12 +11,15 @@ export class DatabaseService implements OnModuleDestroy {
 
   constructor(
     @Inject(databaseConfig.KEY)
-    config: ConfigType<typeof databaseConfig>,
+    config: ConfigType<typeof databaseConfig> & {
+      connectionTimeoutMillis?: number;
+    },
   ) {
     this.db = new Kysely<Database>({
       dialect: new PostgresDialect({
         pool: new Pool({
           connectionString: config.url,
+          connectionTimeoutMillis: config.connectionTimeoutMillis,
         }),
       }),
     });

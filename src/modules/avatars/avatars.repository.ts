@@ -18,6 +18,20 @@ export class AvatarsRepository {
     return Number(count);
   }
 
+  async findKeysIncludingDeleted(userId: number, trx: Transaction<Database>) {
+    const avatars = await trx
+      .selectFrom('avatars')
+      .select(['object_key', 'deleted_at'])
+      .where('user_id', '=', userId)
+      .execute();
+
+    return {
+      keys: new Set(avatars.map((avatar) => avatar.object_key)),
+      activeCount: avatars.filter((avatar) => avatar.deleted_at === null)
+        .length,
+    };
+  }
+
   create(userId: number, key: string, trx: Transaction<Database>) {
     return trx
       .insertInto('avatars')

@@ -1,16 +1,18 @@
 import 'dotenv/config';
 import { HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
-import { Kysely, PostgresDialect, sql } from 'kysely';
-import { Pool } from 'pg';
 import { hashPassword } from '../src/common/helpers/password';
 import databaseConfig from '../src/config/database.config';
 import demoSeedConfig from '../src/config/demo-seed.config';
 import s3Config from '../src/config/s3.config';
-import type { Database } from '../src/database/database.types';
+import { DatabaseService } from '../src/database/database.service';
+import { AvatarsRepository } from '../src/modules/avatars/avatars.repository';
 import { MAX_ACTIVE_AVATARS } from '../src/modules/avatars/constants/avatar.constants';
 import { createUserSchema } from '../src/modules/users/dto/create-user.dto';
+import { UsersRepository } from '../src/modules/users/users.repository';
+import type { FilesService } from '../src/providers/files/files.service';
 import { S3Service } from '../src/providers/files/s3/s3.service';
 import { createAvatarImage } from './support/avatar-image';
+import { runDemoSeedTransaction } from './support/demo-seed.repository';
 
 const users = [
   {
@@ -85,16 +87,12 @@ const users = [
   },
 ];
 
-async function seed() {
+async function main() {
   const { password } = demoSeedConfig();
   const storage = s3Config();
-  const db = new Kysely<Database>({
-    dialect: new PostgresDialect({
-      pool: new Pool({
-        connectionString: databaseConfig().url,
-        connectionTimeoutMillis: 5000,
-      }),
-    }),
+  const database = new DatabaseService({
+    ...databaseConfig(),
+    connectionTimeoutMillis: 5000,
   });
   const client = new S3Client({
     endpoint: storage.endpoint,
@@ -106,15 +104,30 @@ async function seed() {
     },
   });
   const files = new S3Service(client, storage.bucket);
+  try {
+    await client.send(new HeadBucketCommand({ Bucket: storage.bucket }));
+    const result = await seed(database, files, password);
+    console.table(result.summary);
+    console.info(
+      `Created ${result.createdUsers} users and ${result.createdAvatars} avatars.`,
+    );
+  } finally {
+    await database.onModuleDestroy();
+    files.onModuleDestroy();
+  }
+}
+
+export async function seed(
+  database: DatabaseService,
+  files: FilesService,
+  password: string,
+) {
+  const usersRepository = new UsersRepository(database);
+  const avatarsRepository = new AvatarsRepository(database);
   const uploadedKeys: string[] = [];
 
   try {
-    await client.send(new HeadBucketCommand({ Bucket: storage.bucket }));
-    const result = await db.transaction().execute(async (trx) => {
-      // Serialize repeated invocations so that they cannot create duplicates.
-      await sql`SELECT pg_advisory_xact_lock(hashtext('transfer-hub:demo-seed'))`.execute(
-        trx,
-      );
+    return await runDemoSeedTransaction(database.db, async (trx) => {
       let createdUsers = 0;
       let createdAvatars = 0;
       const summary: {
@@ -132,15 +145,11 @@ async function seed() {
           age: fixture.age,
           description: fixture.description,
         });
-        let user = await trx
-          .selectFrom('users')
-          .select(['id', 'login', 'email', 'balance'])
-          .where('deleted_at', 'is', null)
-          .where((eb) =>
-            eb.or([eb('login', '=', dto.login), eb('email', '=', dto.email)]),
-          )
-          .forUpdate()
-          .executeTakeFirst();
+        let user = await usersRepository.findByLoginOrEmailForUpdate(
+          dto.login,
+          dto.email,
+          trx,
+        );
 
         if (user && (user.login !== dto.login || user.email !== dto.email)) {
           throw new Error(
@@ -149,46 +158,37 @@ async function seed() {
         }
 
         if (!user) {
-          user = await trx
-            .insertInto('users')
-            .values({
+          user = await usersRepository.createWithBalance(
+            {
               login: dto.login,
               email: dto.email,
               password_hash: await hashPassword(dto.password),
               age: dto.age,
               description: dto.description ?? null,
               balance: fixture.balance,
-              deleted_at: null,
-            })
-            .returning(['id', 'login', 'email', 'balance'])
-            .executeTakeFirstOrThrow();
+            },
+            trx,
+          );
           createdUsers++;
         } else {
           // Restore demo balances so repeated runs can restart transfer scenarios.
-          user = await trx
-            .updateTable('users')
-            .set({ balance: fixture.balance })
-            .where('id', '=', user.id)
-            .returning(['id', 'login', 'email', 'balance'])
-            .executeTakeFirstOrThrow();
+          user = await usersRepository.setBalance(
+            user.id,
+            fixture.balance,
+            trx,
+          );
         }
 
-        const existingAvatars = await trx
-          .selectFrom('avatars')
-          .select(['object_key', 'deleted_at'])
-          .where('user_id', '=', user.id)
-          .execute();
-        const existingKeys = new Set(
-          existingAvatars.map((avatar) => avatar.object_key),
+        const existing = await avatarsRepository.findKeysIncludingDeleted(
+          user.id,
+          trx,
         );
-        let activeCount = existingAvatars.filter(
-          (avatar) => avatar.deleted_at === null,
-        ).length;
+        let activeCount = existing.activeCount;
 
         for (let index = 1; index <= fixture.avatars; index++) {
           const key = `avatars/${user.id}/seed-${index}.png`;
           // Also respect avatars that were intentionally soft-deleted after seeding.
-          if (existingKeys.has(key)) continue;
+          if (existing.keys.has(key)) continue;
           if (activeCount >= MAX_ACTIVE_AVATARS) {
             throw new Error(`Avatar limit reached for ${user.login}`);
           }
@@ -197,10 +197,7 @@ async function seed() {
           // Track before uploading, including requests with an uncertain outcome.
           uploadedKeys.push(key);
           await files.upload(key, image, 'image/png');
-          await trx
-            .insertInto('avatars')
-            .values({ user_id: user.id, object_key: key })
-            .execute();
+          await avatarsRepository.create(user.id, key, trx);
           activeCount++;
           createdAvatars++;
         }
@@ -215,11 +212,6 @@ async function seed() {
 
       return { createdUsers, createdAvatars, summary };
     });
-
-    console.table(result.summary);
-    console.info(
-      `Created ${result.createdUsers} users and ${result.createdAvatars} avatars.`,
-    );
   } catch (error: unknown) {
     // The database transaction rolls back; remove only objects from this run.
     for (const key of uploadedKeys) {
@@ -230,16 +222,15 @@ async function seed() {
       }
     }
     throw error;
-  } finally {
-    await db.destroy();
-    files.onModuleDestroy();
   }
 }
 
-void seed().catch((error: unknown) => {
-  console.error(
-    'Demo seed failed:',
-    error instanceof Error ? error.message : 'Unknown error',
-  );
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  void main().catch((error: unknown) => {
+    console.error(
+      'Demo seed failed:',
+      error instanceof Error ? error.message : 'Unknown error',
+    );
+    process.exitCode = 1;
+  });
+}

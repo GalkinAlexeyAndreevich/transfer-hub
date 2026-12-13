@@ -20,6 +20,7 @@ type UserChanges = Updateable<
 
 const publicFields = ['id', 'login', 'age', 'description'] as const;
 const profileFields = [...publicFields, 'email'] as const;
+const accountFields = ['id', 'login', 'email', 'balance'] as const;
 
 // Сразу возвращаем дату ISO-строкой в UTC с точностью до миллисекунд.
 const uploadedAtIso = sql<string>`to_char(
@@ -67,11 +68,9 @@ export class UsersRepository {
   }
 
   findAuthInfoByLogin(login: string) {
-    return this.database.db
-      .selectFrom('users')
+    return this.activeUsers()
       .select(['id', 'password_hash'])
       .where('login', '=', login)
-      .where('deleted_at', 'is', null)
       .executeTakeFirst();
   }
 
@@ -90,18 +89,13 @@ export class UsersRepository {
   }
 
   findBalance(id: number) {
-    return this.database.db
-      .selectFrom('users')
+    return this.activeUserById(id)
       .select(sql<string>`balance::text`.as('balance'))
-      .where('id', '=', id)
-      .where('deleted_at', 'is', null)
       .executeTakeFirst();
   }
 
   async findAll({ limit, offset, login }: FindUsersParams) {
-    let query = this.database.db
-      .selectFrom('users')
-      .where('deleted_at', 'is', null);
+    let query = this.activeUsers();
 
     if (login) {
       const escapedLogin = login.replace(/[\\%_]/g, '\\$&'); // экранирование для запроса
@@ -153,16 +147,44 @@ export class UsersRepository {
       .executeTakeFirst();
   }
 
+  findByLoginOrEmailForUpdate(
+    login: string,
+    email: string,
+    trx: Transaction<Database>,
+  ) {
+    return this.activeUsers(trx)
+      .select(accountFields)
+      .where((eb) => eb.or([eb('login', '=', login), eb('email', '=', email)]))
+      .forUpdate()
+      .executeTakeFirst();
+  }
+
+  createWithBalance(data: NewUser, trx: Transaction<Database>) {
+    return trx
+      .insertInto('users')
+      .values(data)
+      .returning(accountFields)
+      .executeTakeFirstOrThrow();
+  }
+
+  setBalance(id: number, balance: string, trx: Transaction<Database>) {
+    return trx
+      .updateTable('users')
+      .set({ balance })
+      .where('id', '=', id)
+      .where('deleted_at', 'is', null)
+      .returning(accountFields)
+      .executeTakeFirstOrThrow();
+  }
+
   lockForTransfer(
     fromUserId: number,
     toUserId: number,
     trx: Transaction<Database>,
   ) {
-    return trx
-      .selectFrom('users')
+    return this.activeUsers(trx)
       .select(['id', sql<string>`balance::text`.as('balance')])
       .where('id', 'in', [fromUserId, toUserId])
-      .where('deleted_at', 'is', null)
       .orderBy('id', 'asc')
       .forUpdate()
       .execute();
@@ -208,11 +230,12 @@ export class UsersRepository {
       .executeTakeFirst();
   }
 
+  private activeUsers(db: Kysely<Database> = this.database.db) {
+    return db.selectFrom('users').where('deleted_at', 'is', null);
+  }
+
   private activeUserById(id: number, db: Kysely<Database> = this.database.db) {
-    return db
-      .selectFrom('users')
-      .where('id', '=', id)
-      .where('deleted_at', 'is', null);
+    return this.activeUsers(db).where('id', '=', id);
   }
 
   private mostActiveQuery({
