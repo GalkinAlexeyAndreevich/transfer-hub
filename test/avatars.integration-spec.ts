@@ -85,7 +85,7 @@ describe('Avatars (PostgreSQL)', () => {
 
     return app.inject({
       method: 'POST',
-      url: '/users/me/avatar',
+      url: '/users/me/avatars',
       headers: {
         'content-type': `multipart/form-data; boundary=${boundary}`,
         ...(options.authenticated === false

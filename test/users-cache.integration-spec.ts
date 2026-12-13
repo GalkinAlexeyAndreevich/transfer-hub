@@ -340,7 +340,7 @@ describe('Users cache (PostgreSQL + Redis)', () => {
     );
     const upload = await app.inject({
       method: 'POST',
-      url: '/users/me/avatar',
+      url: '/users/me/avatars',
       headers: {
         authorization: `Bearer ${owner.tokens.access_token}`,
         'content-type': `multipart/form-data; boundary=${boundary}`,
