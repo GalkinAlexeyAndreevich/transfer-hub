@@ -2,6 +2,8 @@
 
 ### Install dependencies
 
+Use Node.js 24.x (24.15.0 or later) or 22.x (22.22.3 or later)
+
 ```bash
 $ npm install
 ```
