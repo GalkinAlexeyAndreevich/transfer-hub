@@ -4,7 +4,10 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, type ConfigType } from '@nestjs/config';
 import { logger } from '@/common/logging/logger';
 import redisConfig from '@/config/redis.config';
-import { USERS_CACHE_TTL_MS } from './cache.constants';
+import {
+  USERS_CACHE_COMMAND_TIMEOUT_MS,
+  USERS_CACHE_TTL_MS,
+} from './cache.constants';
 
 @Module({
   imports: [
@@ -12,11 +15,20 @@ import { USERS_CACHE_TTL_MS } from './cache.constants';
       imports: [ConfigModule.forFeature(redisConfig)],
       inject: [redisConfig.KEY],
       useFactory: (config: ConfigType<typeof redisConfig>) => {
-        const store = createKeyv(config.url, {
-          namespace: config.namespace,
-          throwOnErrors: true,
-          connectionTimeout: 1_000,
-        });
+        const store = createKeyv(
+          {
+            url: config.url,
+            commandOptions: {
+              timeout: USERS_CACHE_COMMAND_TIMEOUT_MS,
+              rejectInFlight: true,
+            },
+          },
+          {
+            namespace: config.namespace,
+            throwOnErrors: true,
+            connectionTimeout: 1_000,
+          },
+        );
         store.on('error', (error: Error) =>
           logger.error(
             { event: 'redis.error', context: RedisCacheModule.name },

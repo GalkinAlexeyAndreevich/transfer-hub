@@ -1,1 +1,2 @@
 export const USERS_CACHE_TTL_MS = 30_000;
+export const USERS_CACHE_COMMAND_TIMEOUT_MS = 300;
