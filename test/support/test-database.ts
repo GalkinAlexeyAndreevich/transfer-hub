@@ -15,6 +15,7 @@ import * as addBalanceUsers from '@/database/migrations/009_add_balance_users';
 import * as createTransfers from '@/database/migrations/010_create_transfers';
 import * as normalizeEmptyUserDescriptions from '@/database/migrations/011_normalize_empty_user_descriptions';
 import * as backfillDeletedUsersAvatars from '@/database/migrations/012_backfill_deleted_users_avatars';
+import * as usersActiveWithDescriptionAgeIndex from '@/database/migrations/013_users_active_with_description_age_index';
 
 export async function createTestDatabase(
   connectionString: string,
@@ -52,6 +53,8 @@ export async function createTestDatabase(
           '011_normalize_empty_user_descriptions':
             normalizeEmptyUserDescriptions,
           '012_backfill_deleted_users_avatars': backfillDeletedUsersAvatars,
+          '013_users_active_with_description_age_index':
+            usersActiveWithDescriptionAgeIndex,
         }),
     },
   });
