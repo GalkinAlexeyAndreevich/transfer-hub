@@ -13,6 +13,8 @@ import * as addRefreshTokensUserFk from '@/database/migrations/007_add_refresh_t
 import * as createAvatars from '@/database/migrations/008_create_avatars';
 import * as addBalanceUsers from '@/database/migrations/009_add_balance_users';
 import * as createTransfers from '@/database/migrations/010_create_transfers';
+import * as normalizeEmptyUserDescriptions from '@/database/migrations/011_normalize_empty_user_descriptions';
+import * as backfillDeletedUsersAvatars from '@/database/migrations/012_backfill_deleted_users_avatars';
 
 export async function createTestDatabase(
   connectionString: string,
@@ -47,6 +49,9 @@ export async function createTestDatabase(
           '008_create_avatars': createAvatars,
           '009_add_balance_users': addBalanceUsers,
           '010_create_transfers': createTransfers,
+          '011_normalize_empty_user_descriptions':
+            normalizeEmptyUserDescriptions,
+          '012_backfill_deleted_users_avatars': backfillDeletedUsersAvatars,
         }),
     },
   });

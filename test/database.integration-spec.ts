@@ -53,6 +53,99 @@ describe('Database (PostgreSQL)', () => {
     expect(token).toBeUndefined();
   });
 
+  it('заменяет старые пустые описания на NULL', async () => {
+    context = await createTestDatabase(
+      databaseConfig().url,
+      '010_create_transfers',
+    );
+    const { database, migrator } = context;
+    const descriptions = ['', '   ', '\t\n\u00a0', null, ' About me '];
+    await database
+      .insertInto('users')
+      .values(
+        descriptions.map((description, index) => ({
+          login: `legacy-${index}`,
+          email: `legacy-${index}@example.com`,
+          password_hash: 'unused-test-hash',
+          age: 25,
+          description,
+        })),
+      )
+      .execute();
+
+    const migrated = await migrator.migrateToLatest();
+    expect(migrated.error).toBeUndefined();
+
+    const users = await database
+      .selectFrom('users')
+      .select('description')
+      .orderBy('login')
+      .execute();
+    expect(users.map(({ description }) => description)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      ' About me ',
+    ]);
+  });
+
+  it('переносит дату удаления владельца в старые аватары без отметки', async () => {
+    context = await createTestDatabase(
+      databaseConfig().url,
+      '010_create_transfers',
+    );
+    const { database, migrator } = context;
+    const ownerDeletedAt = new Date('2026-01-03T00:00:00.000Z');
+    const avatarDeletedAt = new Date('2026-01-02T00:00:00.000Z');
+    const [deletedOwner, activeOwner] = await database
+      .insertInto('users')
+      .values([
+        {
+          login: 'deleted-owner',
+          email: 'deleted-owner@example.com',
+          password_hash: 'unused-test-hash',
+          age: 25,
+          deleted_at: ownerDeletedAt,
+        },
+        {
+          login: 'active-owner',
+          email: 'active-owner@example.com',
+          password_hash: 'unused-test-hash',
+          age: 25,
+        },
+      ])
+      .returning('id')
+      .execute();
+    await database
+      .insertInto('avatars')
+      .values([
+        { user_id: deletedOwner.id, object_key: 'legacy.png' },
+        {
+          user_id: deletedOwner.id,
+          object_key: 'previously-deleted.png',
+          deleted_at: avatarDeletedAt,
+        },
+        { user_id: activeOwner.id, object_key: 'active.png' },
+      ])
+      .execute();
+
+    const migrated = await migrator.migrateToLatest();
+    expect(migrated.error).toBeUndefined();
+
+    expect(
+      await database
+        .selectFrom('avatars')
+        .select(['object_key', 'deleted_at'])
+        .orderBy('object_key')
+        .execute(),
+    ).toEqual([
+      { object_key: 'active.png', deleted_at: null },
+      { object_key: 'legacy.png', deleted_at: ownerDeletedAt },
+      { object_key: 'previously-deleted.png', deleted_at: avatarDeletedAt },
+    ]);
+  });
+
   it('отклоняет сессию с несуществующим user_id на уровне БД', async () => {
     context = await createTestDatabase(databaseConfig().url);
     const { database } = context;

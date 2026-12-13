@@ -27,14 +27,14 @@ import { AvatarsService } from './avatars.service';
 import { MAX_AVATAR_SIZE } from './constants/avatar.constants';
 import { AvatarFilePipe, type AvatarUpload } from './pipes/avatar-file.pipe';
 
-@Controller('users/me')
+@Controller('users/me/avatars')
 @UseGuards(AccessTokenGuard)
 @ApiBearerAuth()
 @ApiTags('Users')
 export class AvatarsController {
   constructor(private readonly avatarsService: AvatarsService) {}
 
-  @Post('avatar')
+  @Post()
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: MAX_AVATAR_SIZE, files: 1, fields: 0, parts: 1 },
@@ -56,7 +56,7 @@ export class AvatarsController {
     return this.avatarsService.upload(request.user.id, file);
   }
 
-  @Delete('avatars/:avatarId')
+  @Delete(':avatarId')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ operationId: 'UsersController_removeAvatar' })
   removeAvatar(
