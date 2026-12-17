@@ -9,6 +9,51 @@ import { createTestApp, type TestApp } from './support/test-app';
 
 type Account = RegisteredUser & { id: number };
 
+describe('Transfers maintenance', () => {
+  it('returns 503 before authentication only for POST /transfers', async () => {
+    const env = jest.replaceProperty(process, 'env', {
+      ...process.env,
+      TRANSFERS_PAUSED: 'true',
+    });
+    let maintenance: TestApp;
+    try {
+      maintenance = await createTestApp();
+    } finally {
+      env.restore();
+    }
+
+    try {
+      const { app } = maintenance;
+      const response = await app.inject({
+        method: 'POST',
+        url: '/transfers',
+        headers: { 'x-request-id': 'paused-transfer' },
+      });
+
+      expect(response.statusCode).toBe(503);
+      expect(response.headers['x-request-id']).toBe('paused-transfer');
+      expect(response.json()).toMatchObject({
+        statusCode: 503,
+        code: 'TRANSFERS_PAUSED',
+        path: '/transfers',
+      });
+
+      expect((await app.inject({ method: 'GET', url: '/' })).statusCode).toBe(
+        200,
+      );
+      expect(
+        (await app.inject({ method: 'GET', url: '/transfers' })).statusCode,
+      ).toBe(404);
+      expect(
+        (await app.inject({ method: 'POST', url: '/transfers/other' }))
+          .statusCode,
+      ).toBe(404);
+    } finally {
+      await maintenance.close();
+    }
+  });
+});
+
 describe('Transfers (PostgreSQL)', () => {
   let context: TestApp | undefined;
   let app: NestFastifyApplication;
