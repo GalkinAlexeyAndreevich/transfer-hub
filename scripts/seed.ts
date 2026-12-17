@@ -112,8 +112,8 @@ async function main() {
       `Created ${result.createdUsers} users and ${result.createdAvatars} avatars.`,
     );
   } finally {
-    await database.onModuleDestroy();
-    files.onModuleDestroy();
+    await database.onApplicationShutdown();
+    files.onApplicationShutdown();
   }
 }
 

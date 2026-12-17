@@ -1,4 +1,4 @@
-import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import {
   DeleteObjectCommand,
   PutObjectCommand,
@@ -9,7 +9,7 @@ import type { FilesService } from '@/providers/files/files.service';
 export const S3_BUCKET = Symbol('S3_BUCKET');
 
 @Injectable()
-export class S3Service implements FilesService, OnModuleDestroy {
+export class S3Service implements FilesService, OnApplicationShutdown {
   constructor(
     private readonly client: S3Client,
     @Inject(S3_BUCKET) private readonly bucket: string,
@@ -33,7 +33,7 @@ export class S3Service implements FilesService, OnModuleDestroy {
     );
   }
 
-  onModuleDestroy(): void {
+  onApplicationShutdown(): void {
     this.client.destroy();
   }
 }

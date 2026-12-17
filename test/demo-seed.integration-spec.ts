@@ -18,7 +18,7 @@ describe('Demo seed (PostgreSQL)', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     context = await createTestDatabase(databaseConfig().url);
-    database = { db: context.database, onModuleDestroy: context.close };
+    database = { db: context.database, onApplicationShutdown: context.close };
   });
 
   afterEach(async () => {
