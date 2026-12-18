@@ -2,6 +2,8 @@
 
 ### Install dependencies
 
+Use Node.js 24.x (24.15.0 or later) or 22.x (22.22.3 or later)
+
 ```bash
 $ npm install
 ```
@@ -18,10 +20,30 @@ node -e "console.log('JWT_SECRET='+require('node:crypto').randomBytes(32).toStri
 
 Paste the generated line into `.env`, replacing `JWT_SECRET`.
 
-### Start PostgreSQL
+### Configure MinIO
+
+Docker Compose pulls a MinIO Community Edition image published by Lithus. [Image release](https://github.com/golithus/minio-builds/releases/tag/RELEASE.2025-10-15T17-29-55Z)
+
+Set `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in `.env`. Use the same values to sign into the local MinIO console. Generate a secret with the following command and save it to `S3_SECRET_ACCESS_KEY`.
 
 ```bash
-$ docker compose up
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+`S3_ENDPOINT=http://localhost:9000` is the S3 API address used by the application. The browser console is available at `http://localhost:9001`. The bucket name comes from `S3_BUCKET`.
+
+### Start PostgreSQL, Redis and MinIO
+
+```bash
+$ docker compose up -d
+```
+
+Data is stored in Docker volumes.
+
+Create the configured bucket after MinIO starts. This command also works when the bucket already exists.
+
+```bash
+npm run storage:init
 ```
 
 ### Apply migrations
@@ -29,6 +51,7 @@ $ docker compose up
 ```bash
 npx kysely migrate latest
 ```
+
 ### Start the application
 
 ```bash
@@ -44,14 +67,14 @@ $ npm run start:prod
 
 ### Swagger
 
-После запуска приложения открой [Swagger UI](http://localhost:3000/docs).
-Если в `.env` указан другой `PORT`, замени `3000` в адресе на его значение.
+After starting the application, open [Swagger UI](http://localhost:3000/docs).
+If you set a different `PORT` in `.env`, replace `3000` in the URL with that value.
 
-Для проверки защищённых маршрутов:
+To test protected routes:
 
-1. Зарегистрируйся через `POST /auth/register` или войди через `POST /auth/login`.
-2. Скопируй `access_token` из ответа.
-3. Нажми **Authorize** в Swagger и вставь токен без префикса `Bearer`.
+1. Register using `POST /auth/register` or sign in using `POST /auth/login`.
+2. Copy the `access_token` from the response.
+3. Click **Authorize** in Swagger and paste the token without the `Bearer` prefix.
 
 ## Run tests
 
@@ -59,14 +82,15 @@ $ npm run start:prod
 # unit tests
 $ npm run test
 
-# integration tests (PostgreSQL must be running)
+# integration tests (PostgreSQL and Redis must be running)
 $ npm run test:integration
 
 # test coverage
 $ npm run test:cov
 ```
 
-Интеграционные тесты создают и удаляют отдельную временную схему в БД из `DATABASE_URL`.
+Integration tests create and remove isolated temporary schemas in the database specified by `DATABASE_URL`.
+Avatar upload tests mock file storage, so they only require PostgreSQL and configured S3 environment variables.
 
 ## PostgreSQL commands
 

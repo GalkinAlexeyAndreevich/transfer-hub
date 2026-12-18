@@ -53,6 +53,25 @@ describe('User schemas', () => {
     expect(result.success).toBe(false);
   });
 
+  it.each(['', '   ', '\t\r\n'])(
+    'отклоняет пустое описание при создании и обновлении: %p',
+    (description) => {
+      expect(
+        createUserSchema.safeParse({ ...validUser, description }).success,
+      ).toBe(false);
+      expect(updateUserSchema.safeParse({ description }).success).toBe(false);
+    },
+  );
+
+  it('обрезает пробелы по краям описания при создании и обновлении', () => {
+    const description = '  О себе  ';
+
+    expect(
+      createUserSchema.parse({ ...validUser, description }).description,
+    ).toBe('О себе');
+    expect(updateUserSchema.parse({ description }).description).toBe('О себе');
+  });
+
   it('отклоняет лишние поля', () => {
     const result = createUserSchema.safeParse({
       ...validUser,
